@@ -12,24 +12,58 @@ use crate::table::multi_writer::MultiWriter;
 use crate::version::Version;
 use crate::vlog::blob_file::ScanEntry;
 use crate::vlog::{BlobFileId, BlobFileScanner, BlobFileWriter};
-use crate::{BlobFile, HashMap, HashSet, InternalValue, Table};
+use crate::{BlobFile, CompressionType, HashMap, HashSet, InternalValue, Table};
 use crate::{EditRecord, VersionEdit};
-use std::iter::Peekable;
+use std::borrow::Cow;
 use std::time::Instant;
 
-/// Drains all blobs of a blob file that come before the given vptr.
-fn drain_blobs<I: Iterator<Item = crate::Result<ScanEntry>>>(
-    scanner: &mut Peekable<I>,
+/// Returns the blob of a blob file the given vptr points to, skipping all blobs before it.
+fn find_blob<I: Iterator<Item = crate::Result<ScanEntry>>>(
+    scanner: &mut I,
     vptr: &BlobIndirection,
-) -> crate::Result<()> {
-    while let Some(blob) = scanner.next_if(|x| match x {
-        Ok(entry) => entry.offset < vptr.vhandle.offset,
-        Err(_) => true,
-    }) {
-        blob?;
+) -> crate::Result<Option<ScanEntry>> {
+    for blob in scanner {
+        let blob = blob?;
+
+        if blob.offset >= vptr.vhandle.offset {
+            return Ok(Some(blob));
+        }
     }
 
-    Ok(())
+    Ok(None)
+}
+
+/// Converts the on-disk bytes of a blob from one compression to another, if necessary.
+#[cfg_attr(
+    not(feature = "lz4"),
+    expect(clippy::unnecessary_wraps, unused_variables)
+)]
+fn transcode_blob(
+    on_disk_value: &[u8],
+    uncompressed_len: u32,
+    from: CompressionType,
+    to: CompressionType,
+) -> crate::Result<Cow<'_, [u8]>> {
+    if from == to {
+        return Ok(Cow::Borrowed(on_disk_value));
+    }
+
+    let value = match from {
+        CompressionType::None => Cow::Borrowed(on_disk_value),
+
+        #[cfg(feature = "lz4")]
+        CompressionType::Lz4 => Cow::Owned(
+            lz4_flex::decompress(on_disk_value, uncompressed_len as usize)
+                .map_err(|_| crate::Error::Decompress(from))?,
+        ),
+    };
+
+    Ok(match to {
+        CompressionType::None => value,
+
+        #[cfg(feature = "lz4")]
+        CompressionType::Lz4 => Cow::Owned(lz4_flex::compress(&value)),
+    })
 }
 
 pub(super) fn prepare_table_writer(
@@ -125,8 +159,11 @@ pub(super) trait CompactionFlavour {
 /// Compaction worker that will relocate blobs that sit in blob files that are being rewritten
 pub struct RelocatingCompaction {
     inner: StandardCompaction,
-    blob_scanners: HashMap<BlobFileId, Peekable<BlobFileScanner>>,
+    blob_scanners: HashMap<BlobFileId, BlobFileScanner>,
     blob_writer: BlobFileWriter,
+
+    blob_compression: CompressionType,
+
     rewriting_blob_file_ids: HashSet<BlobFileId>,
     rewriting_blob_files: Vec<BlobFile>,
 }
@@ -136,22 +173,28 @@ impl RelocatingCompaction {
         inner: StandardCompaction,
         blob_scanners: Vec<BlobFileScanner>,
         blob_writer: BlobFileWriter,
+        blob_compression: CompressionType,
         rewriting_blob_files: Vec<BlobFile>,
     ) -> Self {
         Self {
             inner,
             blob_scanners: blob_scanners
                 .into_iter()
-                .map(|scanner| (scanner.blob_file_id(), scanner.peekable()))
+                .map(|scanner| (scanner.blob_file_id(), scanner))
                 .collect(),
             blob_writer,
+            blob_compression,
             rewriting_blob_file_ids: rewriting_blob_files.iter().map(BlobFile::id).collect(),
             rewriting_blob_files,
         }
     }
 
-    /// Returns the blob the given vptr points to, skipping all blobs before it.
-    fn take_blob(&mut self, indirection: &BlobIndirection) -> crate::Result<ScanEntry> {
+    /// Returns the blob the given vptr points to (skipping all blobs before it),
+    /// and the compression of its blob file.
+    fn take_blob(
+        &mut self,
+        indirection: &BlobIndirection,
+    ) -> crate::Result<(ScanEntry, CompressionType)> {
         #[expect(
             clippy::expect_used,
             reason = "every rewritten blob file is expected to have a scanner"
@@ -161,12 +204,11 @@ impl RelocatingCompaction {
             .get_mut(&indirection.vhandle.blob_file_id)
             .expect("rewritten blob file should have a scanner");
 
-        drain_blobs(scanner, indirection)?;
-
         #[expect(clippy::expect_used, reason = "vptr is expected to match with blob")]
-        scanner
-            .next()
-            .expect("vptr was not matched with blob (scanner is unexpectedly exhausted)")
+        let blob_entry = find_blob(scanner, indirection)?
+            .expect("vptr was not matched with blob (scanner is unexpectedly exhausted)");
+
+        Ok((blob_entry, scanner.compression()))
     }
 }
 
@@ -189,7 +231,7 @@ impl CompactionFlavour for RelocatingCompaction {
                 .rewriting_blob_file_ids
                 .contains(&indirection.vhandle.blob_file_id)
             {
-                let blob_entry = self.take_blob(&indirection)?;
+                let (blob_entry, source_compression) = self.take_blob(&indirection)?;
                 let blob_file_id = indirection.vhandle.blob_file_id;
 
                 assert_eq!(
@@ -211,18 +253,28 @@ impl CompactionFlavour for RelocatingCompaction {
 
                 log::trace!("RELOCATE to {indirection:?}");
 
+                // IMPORTANT: The blob is written as it is (passthrough), so it has to use the
+                // compression of the new blob file
+                let on_disk_value = transcode_blob(
+                    &blob_entry.value,
+                    blob_entry.uncompressed_len,
+                    source_compression,
+                    self.blob_compression,
+                )?;
+
                 let new_indirection = BlobIndirection {
                     vhandle: self.blob_writer.write_raw(
                         &item.key.user_key,
                         item.key.seqno,
-                        &blob_entry.value,
+                        &on_disk_value,
                         blob_entry.uncompressed_len,
                     )?,
                     size: indirection.size,
                 };
 
-                debug_assert_eq!(
-                    new_indirection.vhandle.on_disk_size, indirection.vhandle.on_disk_size,
+                debug_assert!(
+                    source_compression != self.blob_compression
+                        || new_indirection.vhandle.on_disk_size == indirection.vhandle.on_disk_size,
                     "redirecting blob should not change its size",
                 );
 
@@ -320,48 +372,6 @@ impl CompactionFlavour for RelocatingCompaction {
                 blob_files_to_drop,
             },
         })
-
-        /*let current_version = super_version.latest_version();
-
-
-
-        super_version.upgrade_version(
-            &opts.config.path,
-            |current| {
-                let mut copy = current.clone();
-
-                copy.version = copy.version.with_merge(
-                    &payload.table_ids.iter().copied().collect::<Vec<_>>(),
-                    &created_tables,
-                    payload.dest_level as usize,
-                    if blob_frag_map_diff.is_empty() {
-                        None
-                    } else {
-                        Some(blob_frag_map_diff)
-                    },
-                    created_blob_files,
-                    &blob_files_to_drop
-                        .iter()
-                        .map(BlobFile::id)
-                        .collect::<HashSet<_>>(),
-                );
-
-                Ok(copy)
-            },
-            &opts.global_seqno,
-            &opts.visible_seqno,
-        )?;
-
-        // NOTE: If the application were to crash >here< it's fine
-        // The tables/blob files are not referenced anymore, and will be
-        // cleaned up upon recovery
-        for table in table_ids_to_delete {
-            table.mark_as_deleted();
-        }
-
-        for blob_file in blob_files_to_drop {
-            blob_file.mark_as_deleted();
-        }*/
     }
 }
 
@@ -488,46 +498,6 @@ impl CompactionFlavour for StandardCompaction {
                 blob_files_to_drop,
             },
         })
-
-        /*super_version.upgrade_version(
-            &opts.config.path,
-            |current| {
-                let mut copy = current.clone();
-
-                copy.version = copy.version.with_merge(
-                    &payload.table_ids.iter().copied().collect::<Vec<_>>(),
-                    &created_tables,
-                    payload.dest_level as usize,
-                    if blob_frag_map.is_empty() {
-                        None
-                    } else {
-                        Some(blob_frag_map)
-                    },
-                    extra_blob_files,
-                    &blob_files_to_drop
-                        .iter()
-                        .map(BlobFile::id)
-                        .collect::<HashSet<_>>(),
-                );
-
-                Ok(copy)
-            },
-            &opts.global_seqno,
-            &opts.visible_seqno,
-        )?;
-
-        // NOTE: If the application were to crash >here< it's fine
-        // The tables are not referenced anymore, and will be
-        // cleaned up upon recovery
-        for table in table_ids_to_delete {
-            table.mark_as_deleted();
-        }
-
-        for blob_file in blob_files_to_drop {
-            blob_file.mark_as_deleted();
-        }*/
-
-        // Ok(())
     }
 }
 
@@ -560,7 +530,7 @@ mod tests {
     }
 
     #[test]
-    fn drain_blobs_simple() -> crate::Result<()> {
+    fn find_blob_simple() -> crate::Result<()> {
         let mut iter = [
             entry(b"a", 0),
             entry(b"a", 1),
@@ -568,18 +538,16 @@ mod tests {
             entry(b"a", 3),
             entry(b"a", 4),
         ]
-        .into_iter()
-        .peekable();
+        .into_iter();
 
-        drain_blobs(&mut iter, &vptr(4))?;
-
-        assert_eq!(entry(b"a", 4)?, iter.next().unwrap()?);
+        assert_eq!(entry(b"a", 4)?, find_blob(&mut iter, &vptr(4))?.unwrap());
+        assert!(iter.next().is_none());
 
         Ok(())
     }
 
     #[test]
-    fn drain_blobs_multiple_keys() -> crate::Result<()> {
+    fn find_blob_multiple_keys() -> crate::Result<()> {
         let mut iter = [
             entry(b"a", 0),
             entry(b"b", 1),
@@ -587,25 +555,20 @@ mod tests {
             entry(b"d", 3),
             entry(b"e", 4),
         ]
-        .into_iter()
-        .peekable();
+        .into_iter();
 
-        drain_blobs(&mut iter, &vptr(4))?;
-
-        assert_eq!(entry(b"e", 4)?, iter.next().unwrap()?);
+        assert_eq!(entry(b"e", 4)?, find_blob(&mut iter, &vptr(4))?.unwrap());
 
         Ok(())
     }
 
     #[test]
-    fn drain_blobs_keeps_matching_blob() -> crate::Result<()> {
-        let mut iter = [entry(b"a", 0), entry(b"b", 1)].into_iter().peekable();
+    fn find_blob_consecutive() -> crate::Result<()> {
+        let mut iter = [entry(b"a", 0), entry(b"b", 1), entry(b"c", 2)].into_iter();
 
-        drain_blobs(&mut iter, &vptr(0))?;
-        assert_eq!(entry(b"a", 0)?, iter.next().unwrap()?);
-
-        drain_blobs(&mut iter, &vptr(1))?;
-        assert_eq!(entry(b"b", 1)?, iter.next().unwrap()?);
+        assert_eq!(entry(b"a", 0)?, find_blob(&mut iter, &vptr(0))?.unwrap());
+        assert_eq!(entry(b"c", 2)?, find_blob(&mut iter, &vptr(2))?.unwrap());
+        assert!(find_blob(&mut iter, &vptr(3))?.is_none());
 
         Ok(())
     }

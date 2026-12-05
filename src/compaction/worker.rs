@@ -516,6 +516,7 @@ fn merge_tables(
                     inner,
                     scanners,
                     writer,
+                    blob_opts.compression,
                     blob_files_to_rewrite,
                 ))
             }

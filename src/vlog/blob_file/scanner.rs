@@ -5,7 +5,7 @@
 use crate::{
     value::{UserKey, UserValue},
     vlog::BlobFileId,
-    BlobFile, SeqNo,
+    BlobFile, CompressionType, SeqNo,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,19 +33,22 @@ impl AbstractBlobFileScanner for crate::vlog::blob_file::scanner_v4::Scanner {
     }
 }
 
-pub struct BlobFileScanner(Box<dyn AbstractBlobFileScanner>);
+pub struct BlobFileScanner {
+    inner: Box<dyn AbstractBlobFileScanner>,
+    compression: CompressionType,
+}
 
 impl Iterator for BlobFileScanner {
     type Item = crate::Result<ScanEntry>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next()
+        self.inner.next()
     }
 }
 
 impl BlobFileScanner {
     pub fn new(blob_file: &BlobFile) -> crate::Result<Self> {
-        Ok(Self(if blob_file.is_v3() {
+        let inner: Box<dyn AbstractBlobFileScanner> = if blob_file.is_v3() {
             Box::new(super::scanner_v3::Scanner::new(
                 &blob_file.0.path,
                 blob_file.id(),
@@ -56,10 +59,20 @@ impl BlobFileScanner {
                 blob_file.id(),
                 blob_file.len() as usize,
             )?)
-        }))
+        };
+
+        Ok(Self {
+            inner,
+            compression: blob_file.0.meta.compression,
+        })
     }
 
     pub fn blob_file_id(&self) -> BlobFileId {
-        self.0.blob_file_id()
+        self.inner.blob_file_id()
+    }
+
+    /// Returns the compression of the scanned blob file.
+    pub fn compression(&self) -> CompressionType {
+        self.compression
     }
 }
