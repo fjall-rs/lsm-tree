@@ -668,7 +668,7 @@ impl Tree {
             // TODO: we probably really need a documentation page that explains stuff like this
             // TODO: and documents how to tune this better... "the fjall book"...
             log::warn!(
-                "Cache shard capacity is less than 1 MB, which may cause non-partitioned filter blocks to be uncacheable, greatly read latencies. Consider increasing the cache size.",
+                "Cache shard capacity is less than ~1 MB, which may cause non-partitioned filter blocks to be uncacheable, greatly read latencies. Consider increasing the cache size.",
             );
         }
 

@@ -251,10 +251,13 @@ impl SuperVersionSet {
         self.len().saturating_sub(1)
     }
 
-    /// Removes super versions that no snapshot at or above `gc_watermark` can read anymore,
+    /// Removes super versions that no snapshot above `gc_watermark` can read anymore,
     /// releasing their memtables and versions (and with them, deleted table and blob files).
     ///
-    /// A snapshot reads the newest version below its seqno, so the newest version below
+    /// `gc_watermark` is the highest seqno that no snapshot needs anymore, so every open
+    /// snapshot (and every future one) has a seqno above it.
+    ///
+    /// A snapshot reads the newest version below its seqno, so the newest version at or below
     /// the watermark has to be kept: only the versions before it are removed.
     pub fn maintenance(&mut self, gc_watermark: SeqNo) {
         if gc_watermark == 0 {
@@ -270,12 +273,12 @@ impl SuperVersionSet {
         if let Some(hi_idx) = self
             .0
             .iter()
-            .rposition(|x| x.version.seqno() < gc_watermark)
+            .rposition(|x| x.version.seqno() <= gc_watermark)
         {
             // IMPORTANT: Keep the version at `hi_idx`
             //
             // Otherwise:
-            // 1. versions with seqnos 0, 1, 2, snapshot at 3 (= watermark)
+            // 1. versions with seqnos 0, 1, 2, watermark = 2, snapshot at 3
             // 2. the snapshot reads version 2, which would be removed as well
             for _ in 0..hi_idx {
                 let Some(head) = self.0.front() else {
@@ -381,7 +384,8 @@ mod tests {
 
     #[test]
     fn super_version_gc_above_watermark() {
-        // NOTE: No version is below the watermark, so nothing can be removed
+        // NOTE: Only the oldest version is at the watermark (and has to be kept),
+        // so nothing can be removed
         let mut history = history(&[1, 2, 3]);
         history.maintenance(1);
         assert_eq!(vec![1, 2, 3], seqnos(&history));
@@ -416,21 +420,36 @@ mod tests {
     }
 
     #[test]
+    fn super_version_gc_at_watermark() {
+        // NOTE: The lowest possible snapshot is at 4, and reads version 3
+        let mut history = history(&[0, 1, 2, 3]);
+        history.maintenance(3);
+        assert_eq!(vec![3], seqnos(&history));
+    }
+
+    #[test]
+    fn super_version_gc_at_watermark_2() {
+        let mut history = history(&[0, 1, 2, 3, 8]);
+        history.maintenance(3);
+        assert_eq!(vec![3, 8], seqnos(&history));
+    }
+
+    #[test]
     fn super_version_gc_max_watermark_keeps_latest() {
         let mut history = history(&[0, 1, 2, 8]);
         history.maintenance(SeqNo::MAX);
         assert_eq!(vec![8], seqnos(&history));
     }
 
-    /// Every snapshot at or above the watermark must still find the same version
+    /// Every snapshot above the watermark must still find the same version
     #[test]
     fn super_version_gc_keeps_versions_of_snapshots() {
-        let unpruned = history(&[0, 1, 2, 8]);
+        let unpruned = history(&[0, 1, 2, 3, 8]);
 
-        let mut pruned = history(&[0, 1, 2, 8]);
+        let mut pruned = history(&[0, 1, 2, 3, 8]);
         pruned.maintenance(3);
 
-        for snapshot_seqno in 3..=10 {
+        for snapshot_seqno in 4..=10 {
             assert_eq!(
                 unpruned
                     .get_version_for_snapshot(snapshot_seqno)

@@ -62,7 +62,7 @@ impl IoSuperVersionSetProvider {
         self.inner.overwrite(super_version);
     }
 
-    /// Removes [`SuperVersion`] (and their memtables) that no snapshot at or above `gc_watermark`
+    /// Removes [`SuperVersion`] (and their memtables) that no snapshot above `gc_watermark`
     /// can read anymore, see [`crate::version::SuperVersionSet::maintenance`].
     pub fn prune(&self, gc_watermark: SeqNo) {
         self.inner.prune(gc_watermark);

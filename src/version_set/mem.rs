@@ -201,7 +201,7 @@ impl MemorySuperVersionSetProvider {
     }
 
     /// Removes [`SuperVersions`](`SuperVersion`) (and their memtables) that no
-    /// snapshot at or above `gc_watermark` can read anymore, see [`SuperVersionSet::maintenance`].
+    /// snapshot above `gc_watermark` can read anymore, see [`SuperVersionSet::maintenance`].
     #[expect(clippy::missing_panics_doc)]
     pub fn prune(&self, gc_watermark: SeqNo) {
         self.inner.write().unwrap().prune(gc_watermark);
