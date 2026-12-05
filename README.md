@@ -59,9 +59,9 @@ As is normal with any kind of storage engine, larger keys and values have a bigg
 
 ## Feature flags
 
-### lz4
+### lz4_flex_0
 
-Allows using `LZ4` compression, powered by [`lz4_flex`](https://github.com/PSeitz/lz4_flex).
+Allows using `LZ4` compression, powered by [`lz4_flex`](https://github.com/PSeitz/lz4_flex) 0.x.
 
 *Disabled by default.*
 
