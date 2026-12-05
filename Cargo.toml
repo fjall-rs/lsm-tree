@@ -18,7 +18,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
-lz4 = ["dep:lz4_flex"]
+lz4_flex_0 = ["dep:lz4_flex"]
 bytes_1 = ["dep:bytes"]
 metrics = []
 
@@ -84,13 +84,13 @@ required-features = []
 name = "block"
 harness = false
 path = "benches/block.rs"
-required-features = ["lz4"]
+required-features = ["lz4_flex_0"]
 
 [[bench]]
 name = "tree"
 harness = false
 path = "benches/tree.rs"
-required-features = ["lz4"]
+required-features = ["lz4_flex_0"]
 
 [[bench]]
 name = "level_manifest"

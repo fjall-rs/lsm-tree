@@ -62,7 +62,7 @@ impl<'a> Reader<'a> {
         let value = match &self.blob_file.0.meta.compression {
             CompressionType::None => raw_data,
 
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             CompressionType::Lz4 => {
                 #[warn(unsafe_code)]
                 let mut builder =
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "lz4")]
+    #[cfg(feature = "lz4_flex_0")]
     fn blob_reader_roundtrip_lz4() -> crate::Result<()> {
         use crate::vlog::blob_file::writer::BlobCompression;
 

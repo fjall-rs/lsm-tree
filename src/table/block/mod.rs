@@ -60,7 +60,7 @@ impl Block {
         let data = match compression {
             CompressionType::None => data,
 
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             CompressionType::Lz4 => &lz4_flex::compress(data),
         };
 
@@ -104,7 +104,7 @@ impl Block {
         let data = match compression {
             CompressionType::None => raw_data,
 
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             CompressionType::Lz4 => {
                 #[warn(unsafe_code)]
                 let mut builder =
@@ -160,7 +160,7 @@ impl Block {
                 value
             }
 
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             CompressionType::Lz4 => {
                 // NOTE: We know that a header always exists and data is never empty
                 // So the slice is fine
@@ -209,7 +209,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    #[cfg(feature = "lz4")]
+    #[cfg(feature = "lz4_flex_0")]
     fn block_roundtrip_lz4() -> crate::Result<()> {
         let mut writer = vec![];
 

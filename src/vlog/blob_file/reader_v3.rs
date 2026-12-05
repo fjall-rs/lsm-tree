@@ -85,7 +85,7 @@ impl<'a> Reader<'a> {
         let value = match &self.blob_file.0.meta.compression {
             CompressionType::None => raw_data,
 
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             CompressionType::Lz4 => {
                 #[warn(unsafe_code)]
                 let mut builder = unsafe { UserValue::builder_unzeroed(real_val_len as usize) };

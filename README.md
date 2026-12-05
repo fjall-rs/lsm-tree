@@ -71,12 +71,6 @@ Uses [`bytes`](https://github.com/tokio-rs/bytes) 1.x as the underlying `Slice` 
 
 *Disabled by default.*
 
-## Run unit benchmarks
-
-```bash
-cargo bench --features lz4
-```
-
 ## License
 
 All source code is licensed under MIT OR Apache-2.0.

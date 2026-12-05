@@ -124,7 +124,7 @@ impl Writer {
         self.uncompressed_bytes += u64::from(uncompressed_len);
 
         let value = match &self.blob_compression {
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             BlobCompression::Standard(CompressionType::Lz4) => {
                 std::borrow::Cow::Owned(lz4_flex::compress(value))
             }

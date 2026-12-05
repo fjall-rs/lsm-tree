@@ -89,10 +89,10 @@ pub struct KvSeparationOptions {
 impl Default for KvSeparationOptions {
     fn default() -> Self {
         Self {
-            #[cfg(feature="lz4")]
+            #[cfg(feature="lz4_flex_0")]
             compression:   CompressionType::Lz4,
 
-            #[cfg(not(feature="lz4"))]
+            #[cfg(not(feature="lz4_flex_0"))]
             compression: CompressionType::None,
 
             file_target_size: /* 64 MiB */ 64 * 1_024 * 1_024,
@@ -284,10 +284,10 @@ impl Config {
             filter_block_partition_size_policy: BlockSizePolicy::all(4_096), // TODO: implement
 
             data_block_compression_policy: ({
-                #[cfg(feature = "lz4")]
+                #[cfg(feature = "lz4_flex_0")]
                 let c = CompressionPolicy::new([CompressionType::None, CompressionType::Lz4]);
 
-                #[cfg(not(feature = "lz4"))]
+                #[cfg(not(feature = "lz4_flex_0"))]
                 let c = CompressionPolicy::new([CompressionType::None]);
 
                 c

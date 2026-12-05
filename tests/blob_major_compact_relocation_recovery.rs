@@ -76,7 +76,7 @@ fn blob_tree_major_compact_relocation_recovery_no_comp() -> lsm_tree::Result<()>
 }
 
 #[test_log::test]
-#[cfg(feature = "lz4")]
+#[cfg(feature = "lz4_flex_0")]
 fn blob_tree_major_compact_relocation_recovery() -> lsm_tree::Result<()> {
     use lsm_tree::{
         get_tmp_folder, AbstractTree, KvSeparationOptions, MemorySuperVersionSetProvider, SeqNo,

@@ -1,5 +1,5 @@
 #[test_log::test]
-#[cfg(feature = "lz4")]
+#[cfg(feature = "lz4_flex_0")]
 fn blob_tree_compression() -> lsm_tree::Result<()> {
     use lsm_tree::{
         blob_tree::FragmentationEntry, AbstractTree, KvSeparationOptions,
