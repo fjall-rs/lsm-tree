@@ -8,10 +8,7 @@ mod handle;
 
 pub use {
     accessor::Accessor,
-    blob_file::{
-        merge::MergeScanner as BlobFileMergeScanner, multi_writer::MultiWriter as BlobFileWriter,
-        BlobFile, BlobFileScanner,
-    },
+    blob_file::{multi_writer::MultiWriter as BlobFileWriter, BlobFile, BlobFileScanner},
     handle::ValueHandle,
 };
 

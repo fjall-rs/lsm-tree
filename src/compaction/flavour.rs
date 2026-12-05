@@ -11,32 +11,22 @@ use crate::file::TABLES_FOLDER;
 use crate::table::multi_writer::MultiWriter;
 use crate::version::Version;
 use crate::vlog::blob_file::ScanEntry;
-use crate::vlog::{BlobFileId, BlobFileMergeScanner, BlobFileWriter};
-use crate::{BlobFile, HashSet, InternalValue, Table};
+use crate::vlog::{BlobFileId, BlobFileScanner, BlobFileWriter};
+use crate::{BlobFile, HashMap, HashSet, InternalValue, Table};
 use crate::{EditRecord, VersionEdit};
 use std::iter::Peekable;
 use std::time::Instant;
 
-/// Drains all blobs that come "before" the given vptr.
-fn drain_blobs<I: Iterator<Item = crate::Result<(ScanEntry, BlobFileId)>>>(
+/// Drains all blobs of a blob file that come before the given vptr.
+fn drain_blobs<I: Iterator<Item = crate::Result<ScanEntry>>>(
     scanner: &mut Peekable<I>,
-    key: &[u8],
     vptr: &BlobIndirection,
 ) -> crate::Result<()> {
-    loop {
-        let Some(blob) = scanner.next_if(|x| match x {
-            Ok((entry, blob_file_id)) => {
-                entry.key != key
-                    || (*blob_file_id != vptr.vhandle.blob_file_id)
-                    || (entry.offset < vptr.vhandle.offset)
-            }
-            Err(_) => true,
-        }) else {
-            break;
-        };
-        let (entry, _) = blob?;
-
-        assert!(entry.key <= key, "vptr was not matched with blob");
+    while let Some(blob) = scanner.next_if(|x| match x {
+        Ok(entry) => entry.offset < vptr.vhandle.offset,
+        Err(_) => true,
+    }) {
+        blob?;
     }
 
     Ok(())
@@ -135,7 +125,7 @@ pub(super) trait CompactionFlavour {
 /// Compaction worker that will relocate blobs that sit in blob files that are being rewritten
 pub struct RelocatingCompaction {
     inner: StandardCompaction,
-    blob_scanner: Peekable<BlobFileMergeScanner>,
+    blob_scanners: HashMap<BlobFileId, Peekable<BlobFileScanner>>,
     blob_writer: BlobFileWriter,
     rewriting_blob_file_ids: HashSet<BlobFileId>,
     rewriting_blob_files: Vec<BlobFile>,
@@ -144,22 +134,39 @@ pub struct RelocatingCompaction {
 impl RelocatingCompaction {
     pub fn new(
         inner: StandardCompaction,
-        blob_scanner: Peekable<BlobFileMergeScanner>,
+        blob_scanners: Vec<BlobFileScanner>,
         blob_writer: BlobFileWriter,
         rewriting_blob_files: Vec<BlobFile>,
     ) -> Self {
         Self {
             inner,
-            blob_scanner,
+            blob_scanners: blob_scanners
+                .into_iter()
+                .map(|scanner| (scanner.blob_file_id(), scanner.peekable()))
+                .collect(),
             blob_writer,
             rewriting_blob_file_ids: rewriting_blob_files.iter().map(BlobFile::id).collect(),
             rewriting_blob_files,
         }
     }
 
-    // TODO: vvv validate/unit test this vvv
-    fn drain_blobs(&mut self, key: &[u8], indirection: &BlobIndirection) -> crate::Result<()> {
-        drain_blobs(&mut self.blob_scanner, key, indirection)
+    /// Returns the blob the given vptr points to, skipping all blobs before it.
+    fn take_blob(&mut self, indirection: &BlobIndirection) -> crate::Result<ScanEntry> {
+        #[expect(
+            clippy::expect_used,
+            reason = "every rewritten blob file is expected to have a scanner"
+        )]
+        let scanner = self
+            .blob_scanners
+            .get_mut(&indirection.vhandle.blob_file_id)
+            .expect("rewritten blob file should have a scanner");
+
+        drain_blobs(scanner, indirection)?;
+
+        #[expect(clippy::expect_used, reason = "vptr is expected to match with blob")]
+        scanner
+            .next()
+            .expect("vptr was not matched with blob (scanner is unexpectedly exhausted)")
     }
 }
 
@@ -182,18 +189,9 @@ impl CompactionFlavour for RelocatingCompaction {
                 .rewriting_blob_file_ids
                 .contains(&indirection.vhandle.blob_file_id)
             {
-                self.drain_blobs(&item.key.user_key, &indirection)?;
+                let blob_entry = self.take_blob(&indirection)?;
+                let blob_file_id = indirection.vhandle.blob_file_id;
 
-                #[expect(clippy::expect_used, reason = "vptr is expected to match with blob")]
-                let (blob_entry, blob_file_id) = self
-                    .blob_scanner
-                    .next()
-                    .expect("vptr was not matched with blob (scanner is unexpectedly exhausted)")?;
-
-                assert_eq!(
-                    blob_file_id, indirection.vhandle.blob_file_id,
-                    "matched blob has different blob file ID than vptr",
-                );
                 assert_eq!(
                     blob_entry.key, item.key.user_key,
                     "matched blob has different key than vptr",
@@ -540,49 +538,42 @@ mod tests {
     use crate::{vlog::ValueHandle, UserKey, UserValue};
 
     #[expect(clippy::unnecessary_wraps)]
-    fn entry(
-        blob_file_id: BlobFileId,
-        key: &[u8],
-        offset: u64,
-    ) -> crate::Result<(ScanEntry, BlobFileId)> {
-        Ok((
-            ScanEntry {
-                key: UserKey::from(key),
+    fn entry(key: &[u8], offset: u64) -> crate::Result<ScanEntry> {
+        Ok(ScanEntry {
+            key: UserKey::from(key),
+            offset,
+            seqno: 0,
+            uncompressed_len: 0,
+            value: UserValue::empty(),
+        })
+    }
+
+    fn vptr(offset: u64) -> BlobIndirection {
+        BlobIndirection {
+            size: 0,
+            vhandle: ValueHandle {
+                blob_file_id: 0,
                 offset,
-                seqno: 0,
-                uncompressed_len: 0,
-                value: UserValue::empty(),
+                on_disk_size: 0,
             },
-            blob_file_id,
-        ))
+        }
     }
 
     #[test]
     fn drain_blobs_simple() -> crate::Result<()> {
         let mut iter = [
-            entry(0, b"a", 0),
-            entry(0, b"a", 1),
-            entry(0, b"a", 2),
-            entry(0, b"a", 3),
-            entry(0, b"a", 4),
+            entry(b"a", 0),
+            entry(b"a", 1),
+            entry(b"a", 2),
+            entry(b"a", 3),
+            entry(b"a", 4),
         ]
         .into_iter()
         .peekable();
 
-        drain_blobs(
-            &mut iter,
-            b"a",
-            &BlobIndirection {
-                size: 0,
-                vhandle: ValueHandle {
-                    blob_file_id: 0,
-                    offset: 4,
-                    on_disk_size: 0,
-                },
-            },
-        )?;
+        drain_blobs(&mut iter, &vptr(4))?;
 
-        assert_eq!(entry(0, b"a", 4)?, iter.next().unwrap()?);
+        assert_eq!(entry(b"a", 4)?, iter.next().unwrap()?);
 
         Ok(())
     }
@@ -590,29 +581,31 @@ mod tests {
     #[test]
     fn drain_blobs_multiple_keys() -> crate::Result<()> {
         let mut iter = [
-            entry(0, b"a", 0),
-            entry(0, b"b", 0),
-            entry(0, b"c", 0),
-            entry(0, b"d", 0),
-            entry(0, b"e", 0),
+            entry(b"a", 0),
+            entry(b"b", 1),
+            entry(b"c", 2),
+            entry(b"d", 3),
+            entry(b"e", 4),
         ]
         .into_iter()
         .peekable();
 
-        drain_blobs(
-            &mut iter,
-            b"e",
-            &BlobIndirection {
-                size: 0,
-                vhandle: ValueHandle {
-                    blob_file_id: 0,
-                    offset: 0,
-                    on_disk_size: 0,
-                },
-            },
-        )?;
+        drain_blobs(&mut iter, &vptr(4))?;
 
-        assert_eq!(entry(0, b"e", 0)?, iter.next().unwrap()?);
+        assert_eq!(entry(b"e", 4)?, iter.next().unwrap()?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn drain_blobs_keeps_matching_blob() -> crate::Result<()> {
+        let mut iter = [entry(b"a", 0), entry(b"b", 1)].into_iter().peekable();
+
+        drain_blobs(&mut iter, &vptr(0))?;
+        assert_eq!(entry(b"a", 0)?, iter.next().unwrap()?);
+
+        drain_blobs(&mut iter, &vptr(1))?;
+        assert_eq!(entry(b"b", 1)?, iter.next().unwrap()?);
 
         Ok(())
     }

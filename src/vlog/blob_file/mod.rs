@@ -3,7 +3,6 @@
 // (found in the LICENSE-* files in the repository)
 
 mod header;
-pub mod merge;
 pub mod meta;
 pub mod multi_writer;
 pub(super) mod reader_v3;

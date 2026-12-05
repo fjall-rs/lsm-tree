@@ -18,7 +18,7 @@ use crate::{
     stop_signal::StopSignal,
     tree::inner::TreeId,
     version::{EditRecord, Run, Version, VersionEdit},
-    vlog::{BlobFileMergeScanner, BlobFileScanner, BlobFileWriter},
+    vlog::{BlobFileScanner, BlobFileWriter},
     BlobFile, Config, HashSet, InternalValue, SeqNo, SequenceNumberCounter, Table, TableId,
 };
 use std::{
@@ -492,12 +492,10 @@ fn merge_tables(
                         .collect::<Vec<_>>(),
                 );
 
-                let scanner = BlobFileMergeScanner::new(
-                    blob_files_to_rewrite
-                        .iter()
-                        .map(BlobFileScanner::new)
-                        .collect::<crate::Result<Vec<_>>>()?,
-                );
+                let scanners = blob_files_to_rewrite
+                    .iter()
+                    .map(BlobFileScanner::new)
+                    .collect::<crate::Result<Vec<_>>>()?;
 
                 let writer = BlobFileWriter::new(
                     opts.blob_file_id_generator.clone(),
@@ -516,7 +514,7 @@ fn merge_tables(
 
                 Box::new(RelocatingCompaction::new(
                     inner,
-                    scanner.peekable(),
+                    scanners,
                     writer,
                     blob_files_to_rewrite,
                 ))
