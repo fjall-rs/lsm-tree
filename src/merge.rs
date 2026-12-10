@@ -37,6 +37,12 @@ pub struct Merger<I> {
     heap: Heap<HeapItem>,
     initialized_lo: bool,
     initialized_hi: bool,
+
+    // The successor of the last emitted item, taken from the same source, kept out of the heap:
+    // if it still wins (always, when the other sources are exhausted) it costs one compare
+    // instead of a heap push and pop.
+    lo: Option<HeapItem>,
+    hi: Option<HeapItem>,
 }
 
 impl<I: Iterator<Item = IterItem>> Merger<I> {
@@ -51,6 +57,8 @@ impl<I: Iterator<Item = IterItem>> Merger<I> {
             heap,
             initialized_lo: false,
             initialized_hi: false,
+            lo: None,
+            hi: None,
         }
     }
 
@@ -87,12 +95,28 @@ impl<I: Iterator<Item = IterItem>> Iterator for Merger<I> {
             fail_iter!(self.initialize_lo());
         }
 
-        let min_item = self.heap.pop_min()?;
+        // The item held for the other direction takes part in the ordering again
+        if let Some(item) = self.hi.take() {
+            self.heap.push(item);
+        }
+
+        let min_item = match self.lo.take() {
+            Some(held) => match self.heap.min() {
+                // On a tie, go through the heap as before, so equal keys come out in the old order
+                Some(min) if *min <= held => {
+                    self.heap.push(held);
+                    #[expect(clippy::expect_used, reason = "we just pushed")]
+                    self.heap.pop_min().expect("should exist")
+                }
+                _ => held,
+            },
+            None => self.heap.pop_min()?,
+        };
 
         #[expect(clippy::indexing_slicing, reason = "we trust the HeapItem index")]
         if let Some(next_item) = self.iterators[min_item.0].next() {
             let next_item = fail_iter!(next_item);
-            self.heap.push(HeapItem(min_item.0, next_item));
+            self.lo = Some(HeapItem(min_item.0, next_item));
         }
 
         Some(Ok(min_item.1))
@@ -105,12 +129,26 @@ impl<I: DoubleEndedIterator<Item = IterItem>> DoubleEndedIterator for Merger<I> 
             fail_iter!(self.initialize_hi());
         }
 
-        let max_item = self.heap.pop_max()?;
+        if let Some(item) = self.lo.take() {
+            self.heap.push(item);
+        }
+
+        let max_item = match self.hi.take() {
+            Some(held) => match self.heap.max() {
+                Some(max) if *max >= held => {
+                    self.heap.push(held);
+                    #[expect(clippy::expect_used, reason = "we just pushed")]
+                    self.heap.pop_max().expect("should exist")
+                }
+                _ => held,
+            },
+            None => self.heap.pop_max()?,
+        };
 
         #[expect(clippy::indexing_slicing, reason = "we trust the HeapItem index")]
         if let Some(next_item) = self.iterators[max_item.0].next_back() {
             let next_item = fail_iter!(next_item);
-            self.heap.push(HeapItem(max_item.0, next_item));
+            self.hi = Some(HeapItem(max_item.0, next_item));
         }
 
         Some(Ok(max_item.1))
@@ -121,6 +159,8 @@ impl<I: DoubleEndedIterator<Item = IterItem>> DoubleEndedIterator for Merger<I> 
 mod tests {
     use super::*;
     use crate::ValueType::Value;
+    use crate::{key::InternalKey, ValueType};
+    use rand::{Rng, SeedableRng};
     use test_log::test;
 
     #[test]
@@ -172,5 +212,81 @@ mod tests {
         assert!(iter.next().is_none(), "iter should be closed");
 
         Ok(())
+    }
+
+    /// Random sources and a random mix of `next` / `next_back`, checked against a model that knows nothing about
+    /// heaps: each `next` returns the smallest remaining key, each `next_back` the largest, items with equal keys
+    /// may come out in either order, and every item comes out exactly once. `MERGE_MODEL_CASES` sets the cases.
+    #[test]
+    #[expect(clippy::unwrap_used, clippy::indexing_slicing)]
+    fn merge_model_random() {
+        let cases: u64 = std::env::var("MERGE_MODEL_CASES")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(2_000);
+        for seed in 0..cases {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+            // Small key and seqno ranges so ties and same-key versions across sources are common.
+            let sources: Vec<Vec<InternalValue>> = (0..rng.random_range(0..5))
+                .map(|_| {
+                    let mut items: Vec<InternalValue> = (0..rng.random_range(0..12u8))
+                        .map(|i| {
+                            let vt = if rng.random_bool(0.2) {
+                                ValueType::Tombstone
+                            } else {
+                                ValueType::Value
+                            };
+                            InternalValue::from_components(
+                                vec![rng.random_range(0..6u8)],
+                                vec![i],
+                                rng.random_range(0..4),
+                                vt,
+                            )
+                        })
+                        .collect();
+                    items.sort_by(|a, b| a.key.cmp(&b.key));
+                    items.dedup_by(|a, b| a.key == b.key); // a source never repeats an internal key
+                    items
+                })
+                .collect();
+
+            let mut remaining: Vec<InternalValue> = sources.iter().flatten().cloned().collect();
+            remaining.sort_by(|a, b| a.key.cmp(&b.key));
+            let mut merger =
+                Merger::new(sources.into_iter().map(|s| s.into_iter().map(Ok)).collect());
+
+            loop {
+                let front = rng.random_bool(0.5);
+                let got = if front {
+                    merger.next()
+                } else {
+                    merger.next_back()
+                };
+                let Some(got) = got else {
+                    assert!(
+                        remaining.is_empty(),
+                        "seed {seed}: merger ended with {} items left",
+                        remaining.len()
+                    );
+                    break;
+                };
+                let got = got.unwrap();
+                let edge: &InternalKey = if front {
+                    &remaining[0].key
+                } else {
+                    &remaining[remaining.len() - 1].key
+                };
+                assert_eq!(
+                    &got.key,
+                    edge,
+                    "seed {seed}: {} returned the wrong key",
+                    if front { "next" } else { "next_back" }
+                );
+                let at = remaining.iter().position(|v| v == &got).unwrap_or_else(|| {
+                    panic!("seed {seed}: {got:?} came out twice or was never put in")
+                });
+                remaining.remove(at);
+            }
+        }
     }
 }
