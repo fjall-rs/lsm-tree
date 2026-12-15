@@ -9,7 +9,8 @@ const VALUE_LEN: usize = 256 * 1_024;
 
 fn setup(policy: BlobCachePolicy) -> lsm_tree::Result<(tempfile::TempDir, Arc<Cache>, AnyTree)> {
     let folder = get_tmp_folder();
-    let cache = Arc::new(Cache::with_capacity_bytes(64 * 1_024 * 1_024));
+    // Sized so the 256 KiB blob fits one shard's hot limit even at quick_cache's max 256 shards.
+    let cache = Arc::new(Cache::with_capacity_bytes(80 * 1_024 * 1_024));
 
     let tree = Config::new(
         folder.path(),
