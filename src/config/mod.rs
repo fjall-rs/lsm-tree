@@ -61,6 +61,20 @@ impl TryFrom<u8> for TreeType {
 
 const DEFAULT_FILE_FOLDER: &str = ".lsm.data";
 
+/// Policy that controls whether blobs read from disk are inserted into the shared [`Cache`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlobCachePolicy {
+    /// Blobs read from disk are inserted into the cache.
+    ///
+    /// This is the default and the current behaviour.
+    #[default]
+    Always,
+
+    /// Blobs are still looked up in the cache but are never inserted,
+    /// so large or one-off values do not evict blocks.
+    Never,
+}
+
 /// Options for key-value separation
 #[derive(Clone, Debug, PartialEq)]
 pub struct KvSeparationOptions {
@@ -81,6 +95,10 @@ pub struct KvSeparationOptions {
 
     #[doc(hidden)]
     pub age_cutoff: f32,
+
+    /// Policy that controls whether blobs read from disk are inserted into the cache
+    #[doc(hidden)]
+    pub blob_cache_policy: BlobCachePolicy,
 }
 
 impl Default for KvSeparationOptions {
@@ -97,6 +115,7 @@ impl Default for KvSeparationOptions {
 
             staleness_threshold: 0.25,
             age_cutoff: 0.25,
+            blob_cache_policy: BlobCachePolicy::Always,
         }
     }
 }
@@ -154,6 +173,16 @@ impl KvSeparationOptions {
     #[must_use]
     pub fn age_cutoff(mut self, ratio: f32) -> Self {
         self.age_cutoff = ratio;
+        self
+    }
+
+    /// Sets the policy that controls whether blobs read from disk
+    /// are inserted into the cache.
+    ///
+    /// Defaults to [`BlobCachePolicy::Always`].
+    #[must_use]
+    pub fn blob_cache_policy(mut self, policy: BlobCachePolicy) -> Self {
+        self.blob_cache_policy = policy;
         self
     }
 }

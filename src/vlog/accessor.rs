@@ -5,7 +5,7 @@
 use crate::{
     version::BlobFileList,
     vlog::{blob_file::reader::Reader, ValueHandle},
-    Cache, GlobalTableId, TreeId, UserValue,
+    BlobCachePolicy, Cache, GlobalTableId, TreeId, UserValue,
 };
 use std::{fs::File, path::Path, sync::Arc};
 
@@ -23,6 +23,7 @@ impl<'a> Accessor<'a> {
         key: &[u8],
         vhandle: &ValueHandle,
         cache: &Cache,
+        cache_policy: BlobCachePolicy,
     ) -> crate::Result<Option<UserValue>> {
         if let Some(value) = cache.get_blob(tree_id, vhandle) {
             return Ok(Some(value));
@@ -45,7 +46,10 @@ impl<'a> Accessor<'a> {
             };
 
         let value = Reader::new(blob_file, &file).get(key, vhandle)?;
-        cache.insert_blob(tree_id, vhandle, value.clone());
+
+        if cache_policy == BlobCachePolicy::Always {
+            cache.insert_blob(tree_id, vhandle, value.clone());
+        }
 
         if fd_cache_miss {
             blob_file.file_accessor().insert_for_blob_file(bf_id, file);
