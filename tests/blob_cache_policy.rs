@@ -13,7 +13,8 @@ use test_log::test;
 
 const VALUE_LEN: usize = 256 * 1_024;
 
-// 128 MiB: 512 KiB per shard even at quick_cache's max of 256 shards, so the blob fits one shard.
+// 128 MiB. lsm-tree's 10_000-item estimate and quick_cache's 32-item-per-shard floor cap the
+// shard count at 256, so each shard holds 512 KiB and the blob fits one shard.
 const CACHE_BYTES: u64 = 128 * 1_024 * 1_024;
 
 /// Builds a fresh tree whose only key is a blob, runs `read`, and returns how much the cache grew.
