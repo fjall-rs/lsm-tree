@@ -18,7 +18,7 @@ use crate::{
     value::InternalValue,
     version::Version,
     vlog::{Accessor, BlobFile, BlobFileWriter},
-    Cache, Config, Memtable, SeqNo, TableId, TreeId, UserKey, UserValue,
+    BlobCachePolicy, Cache, Config, Memtable, SeqNo, TableId, TreeId, UserKey, UserValue,
 };
 use handle::BlobIndirection;
 use std::{
@@ -46,6 +46,7 @@ impl IterGuard for Guard {
                 self.tree.id(),
                 self.tree.blobs_folder.as_path(),
                 &self.tree.index.config.cache,
+                blob_cache_policy(&self.tree.index.config),
                 &self.version,
                 kv,
             )
@@ -76,16 +77,26 @@ impl IterGuard for Guard {
             self.tree.id(),
             self.tree.blobs_folder.as_path(),
             &self.tree.index.config.cache,
+            blob_cache_policy(&self.tree.index.config),
             &self.version,
             self.kv?,
         )
     }
 }
 
+fn blob_cache_policy(config: &Config) -> BlobCachePolicy {
+    config
+        .kv_separation_opts
+        .as_ref()
+        .map(|o| o.blob_cache_policy)
+        .unwrap_or_default()
+}
+
 fn resolve_value_handle(
     tree_id: TreeId,
     blobs_folder: &Path,
     cache: &Cache,
+    cache_policy: BlobCachePolicy,
     version: &Version,
     item: InternalValue,
 ) -> RangeItem {
@@ -100,6 +111,7 @@ fn resolve_value_handle(
             &item.key.user_key,
             &vptr.vhandle,
             cache,
+            cache_policy,
         ) {
             Ok(Some(v)) => {
                 let k = item.key.user_key;
@@ -616,6 +628,7 @@ impl AbstractTree for BlobTree {
             self.id(),
             self.blobs_folder.as_path(),
             &self.index.config.cache,
+            blob_cache_policy(&self.index.config),
             &super_version.version,
             item,
         )?;

@@ -110,6 +110,12 @@ impl AccessorShared<'_> {
             user_key,
             vhandle,
             &self.opts.config.cache,
+            self.opts
+                .config
+                .kv_separation_opts
+                .as_ref()
+                .map(|o| o.blob_cache_policy)
+                .unwrap_or_default(),
         )
     }
 }

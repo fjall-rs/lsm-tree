@@ -176,7 +176,7 @@ pub use {
     blob_tree::BlobTree,
     cache::Cache,
     compression::CompressionType,
-    config::{Config, KvSeparationOptions, TreeType},
+    config::{BlobCachePolicy, Config, KvSeparationOptions, TreeType},
     descriptor_table::DescriptorTable,
     error::{Error, Result},
     format_version::FormatVersion,
