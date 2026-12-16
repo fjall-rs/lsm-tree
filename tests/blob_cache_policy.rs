@@ -1,16 +1,29 @@
 use lsm_tree::{
-    get_tmp_folder, AbstractTree, AnyTree, BlobCachePolicy, Cache, Config, KvSeparationOptions,
-    SeqNo, SequenceNumberCounter,
+    compaction::filter::{
+        CompactionFilter, Context as CompactionFilterContext, Factory, ItemAccessor, Verdict,
+    },
+    get_tmp_folder, AbstractTree, AnyTree, BlobCachePolicy, Cache, Config, Guard as _,
+    KvSeparationOptions, SeqNo, SequenceNumberCounter,
 };
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use test_log::test;
 
 const VALUE_LEN: usize = 256 * 1_024;
 
-fn setup(policy: BlobCachePolicy) -> lsm_tree::Result<(tempfile::TempDir, Arc<Cache>, AnyTree)> {
+// 128 MiB: 512 KiB per shard even at quick_cache's max of 256 shards, so the blob fits one shard.
+const CACHE_BYTES: u64 = 128 * 1_024 * 1_024;
+
+/// Builds a fresh tree whose only key is a blob, runs `read`, and returns how much the cache grew.
+fn cache_growth(
+    policy: BlobCachePolicy,
+    filter: Option<Arc<dyn Factory>>,
+    read: impl FnOnce(&AnyTree) -> lsm_tree::Result<()>,
+) -> lsm_tree::Result<u64> {
     let folder = get_tmp_folder();
-    // Sized so the 256 KiB blob fits one shard's hot limit even at quick_cache's max 256 shards.
-    let cache = Arc::new(Cache::with_capacity_bytes(80 * 1_024 * 1_024));
+    let cache = Arc::new(Cache::with_capacity_bytes(CACHE_BYTES));
 
     let tree = Config::new(
         folder.path(),
@@ -22,10 +35,17 @@ fn setup(policy: BlobCachePolicy) -> lsm_tree::Result<(tempfile::TempDir, Arc<Ca
             .separation_threshold(1_024)
             .blob_cache_policy(policy),
     ))
+    .with_compaction_filter_factory(filter)
     .use_cache(cache.clone())
     .open()?;
 
-    Ok((folder, cache, tree))
+    let value = big_value();
+    tree.insert("blob", &value, 0);
+    tree.flush_active_memtable(0)?;
+
+    let before = cache.size();
+    read(&tree)?;
+    Ok(cache.size().saturating_sub(before))
 }
 
 fn big_value() -> Vec<u8> {
@@ -42,49 +62,148 @@ fn big_value() -> Vec<u8> {
     value
 }
 
-#[test]
-fn blob_cache_always_inserts_blob_into_cache() -> lsm_tree::Result<()> {
-    let (_folder, cache, tree) = setup(BlobCachePolicy::Always)?;
-
-    let value = big_value();
-    tree.insert("blob", &value, 0);
-    tree.flush_active_memtable(0)?;
-
-    let before = cache.size();
+fn read_get(tree: &AnyTree) -> lsm_tree::Result<()> {
+    let got = tree.get("blob", SeqNo::MAX)?.expect("should exist");
+    assert_eq!(&*got, big_value());
 
     let got = tree.get("blob", SeqNo::MAX)?.expect("should exist");
-    assert_eq!(&*got, value);
+    assert_eq!(&*got, big_value());
 
-    let after = cache.size();
+    Ok(())
+}
+
+fn read_iter_into_inner(tree: &AnyTree) -> lsm_tree::Result<()> {
+    let (_, got) = tree
+        .iter(SeqNo::MAX, None)
+        .next()
+        .expect("should exist")
+        .into_inner()?;
+    assert_eq!(&*got, big_value());
+    Ok(())
+}
+
+fn read_iter_into_inner_if(tree: &AnyTree) -> lsm_tree::Result<()> {
+    let (_, got) = tree
+        .iter(SeqNo::MAX, None)
+        .next()
+        .expect("should exist")
+        .into_inner_if(|_| true)?;
+    assert_eq!(&*got.expect("predicate matched"), big_value());
+    Ok(())
+}
+
+fn read_compaction(tree: &AnyTree) -> lsm_tree::Result<()> {
+    tree.major_compact(u64::MAX, SeqNo::MAX)
+}
+
+/// Records how many bytes of each value the compaction filter could read.
+struct LenFilter(Arc<AtomicUsize>);
+
+impl CompactionFilter for LenFilter {
+    fn filter_item(
+        &mut self,
+        item: ItemAccessor<'_>,
+        _ctx: &CompactionFilterContext,
+    ) -> lsm_tree::Result<Verdict> {
+        self.0.store(item.value()?.len(), Ordering::SeqCst);
+        Ok(Verdict::Keep)
+    }
+}
+
+struct LenFactory(Arc<AtomicUsize>);
+
+impl Factory for LenFactory {
+    fn name(&self) -> &str {
+        "blob_cache_len"
+    }
+
+    fn make_filter(&self, _ctx: &CompactionFilterContext) -> Box<dyn CompactionFilter> {
+        Box::new(LenFilter(self.0.clone()))
+    }
+}
+
+#[test]
+fn blob_cache_always_inserts_blob_into_cache() -> lsm_tree::Result<()> {
+    let growth = cache_growth(BlobCachePolicy::Always, None, read_get)?;
     assert!(
-        after - before >= 256 * 1_024,
-        "expected blob to be inserted into cache: before={before}, after={after}"
+        growth >= VALUE_LEN as u64,
+        "expected blob in cache: growth={growth}"
     );
-
     Ok(())
 }
 
 #[test]
 fn blob_cache_never_skips_blob_insert() -> lsm_tree::Result<()> {
-    let (_folder, cache, tree) = setup(BlobCachePolicy::Never)?;
-
-    let value = big_value();
-    tree.insert("blob", &value, 0);
-    tree.flush_active_memtable(0)?;
-
-    let before = cache.size();
-
-    let got = tree.get("blob", SeqNo::MAX)?.expect("should exist");
-    assert_eq!(&*got, value);
-
-    let after = cache.size();
+    let growth = cache_growth(BlobCachePolicy::Never, None, read_get)?;
     assert!(
-        after - before < 256 * 1_024,
-        "expected blob to not be inserted into cache: before={before}, after={after}"
+        growth < VALUE_LEN as u64,
+        "expected blob to skip cache: growth={growth}"
     );
+    Ok(())
+}
 
-    let got = tree.get("blob", SeqNo::MAX)?.expect("should exist");
-    assert_eq!(&*got, value);
+#[test]
+fn blob_cache_always_inserts_on_iter_into_inner() -> lsm_tree::Result<()> {
+    let growth = cache_growth(BlobCachePolicy::Always, None, read_iter_into_inner)?;
+    assert!(
+        growth >= VALUE_LEN as u64,
+        "expected blob in cache: growth={growth}"
+    );
+    Ok(())
+}
 
+#[test]
+fn blob_cache_never_skips_on_iter_into_inner() -> lsm_tree::Result<()> {
+    let growth = cache_growth(BlobCachePolicy::Never, None, read_iter_into_inner)?;
+    assert!(
+        growth < VALUE_LEN as u64,
+        "expected blob to skip cache: growth={growth}"
+    );
+    Ok(())
+}
+
+#[test]
+fn blob_cache_always_inserts_on_iter_into_inner_if() -> lsm_tree::Result<()> {
+    let growth = cache_growth(BlobCachePolicy::Always, None, read_iter_into_inner_if)?;
+    assert!(
+        growth >= VALUE_LEN as u64,
+        "expected blob in cache: growth={growth}"
+    );
+    Ok(())
+}
+
+#[test]
+fn blob_cache_never_skips_on_iter_into_inner_if() -> lsm_tree::Result<()> {
+    let growth = cache_growth(BlobCachePolicy::Never, None, read_iter_into_inner_if)?;
+    assert!(
+        growth < VALUE_LEN as u64,
+        "expected blob to skip cache: growth={growth}"
+    );
+    Ok(())
+}
+
+#[test]
+fn blob_cache_always_inserts_on_compaction_filter() -> lsm_tree::Result<()> {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let filter: Arc<dyn Factory> = Arc::new(LenFactory(seen.clone()));
+    let growth = cache_growth(BlobCachePolicy::Always, Some(filter), read_compaction)?;
+    assert_eq!(seen.load(Ordering::SeqCst), VALUE_LEN);
+    assert!(
+        growth >= VALUE_LEN as u64,
+        "expected blob in cache: growth={growth}"
+    );
+    Ok(())
+}
+
+#[test]
+fn blob_cache_never_skips_on_compaction_filter() -> lsm_tree::Result<()> {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let filter: Arc<dyn Factory> = Arc::new(LenFactory(seen.clone()));
+    let growth = cache_growth(BlobCachePolicy::Never, Some(filter), read_compaction)?;
+    assert_eq!(seen.load(Ordering::SeqCst), VALUE_LEN);
+    assert!(
+        growth < VALUE_LEN as u64,
+        "expected blob to skip cache: growth={growth}"
+    );
     Ok(())
 }
