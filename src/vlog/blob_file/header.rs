@@ -19,8 +19,8 @@ pub const BLOB_HEADER_MAGIC: &[u8] = b"BLOB";
 // [Checksum; 16B]
 // [Seqno; 8B]
 // [key len; 2B]
-// [real val len; 4B]
 // [on-disk val len; 4B]
+// [real val len; 4B]
 // [header checksum; 4B]
 // [...key; ?]
 // [...val; ?]
@@ -38,8 +38,8 @@ impl BlobHeader {
             + std::mem::size_of::<u128>() // Data checksum
             + std::mem::size_of::<u64>() // SeqNo
             + std::mem::size_of::<u16>() // Key length
-            + std::mem::size_of::<u32>() // Real value length
             + std::mem::size_of::<u32>() // On-disk value length
+            + std::mem::size_of::<u32>() // Real value length
             + std::mem::size_of::<u32>() // Header checksum
     }
 }
