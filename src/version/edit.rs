@@ -282,7 +282,7 @@ impl Decode for VersionEdit {
     {
         let count = reader.read_u64_varint()? as usize;
 
-        let mut recs = Vec::with_capacity(count);
+        let mut recs = Vec::default();
 
         for _ in 0..count {
             recs.push(EditRecord::decode_from(reader)?);
