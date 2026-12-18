@@ -70,10 +70,11 @@ impl IoSuperVersionSetProvider {
 
     /// Rotates and flushes the active memtable.
     ///
+    /// Sealed memtables will be flushed as well if any exist.
+    ///
     /// # Errors
     ///
     /// Returns an error if an I/O error occurs.
-    #[expect(clippy::expect_used, clippy::missing_panics_doc)]
     pub fn flush_active_memtable<P: Persister + ?Sized>(
         &self,
         persister: &mut P,
@@ -81,15 +82,13 @@ impl IoSuperVersionSetProvider {
         version_seqno: SeqNo,
         gc_watermark: SeqNo,
     ) -> Result<u64, P::Error> {
-        if self.rotate_active_memtable(tree).is_none() {
-            return Ok(0);
-        }
+        self.rotate_active_memtable(tree);
 
         log::trace!("Flushing write buffer");
 
-        let flush_result = tree
-            .flush(gc_watermark)?
-            .expect("should flush to table files");
+        let Some(flush_result) = tree.flush(gc_watermark)? else {
+            return Ok(0);
+        };
 
         self.register_flush(persister, flush_result, version_seqno)
     }
@@ -1831,6 +1830,7 @@ mod tests {
         assert_eq!(manifest, std::fs::read_to_string(&t.manifest_path)?);
         assert_eq!(version_id, t.tree.current_version().id());
         assert_eq!(1, t.tree.table_count());
+
         assert!(t.tree.get("b", SeqNo::MAX)?.is_some());
         assert!(t.tree.get("c", SeqNo::MAX)?.is_some());
 

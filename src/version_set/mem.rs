@@ -207,20 +207,26 @@ impl MemorySuperVersionSetProvider {
         self.inner.write().unwrap().prune(gc_watermark);
     }
 
+    /// Rotates and flushes the active memtable.
+    ///
+    /// Sealed memtables will be flushed as well if any exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an I/O error occurs.
     pub fn flush_active_memtable(
         &self,
         tree: &impl AbstractTree,
         version_seqno: SeqNo,
         gc_watermark: SeqNo,
     ) -> crate::Result<u64> {
-        if self.rotate_active_memtable(tree).is_none() {
-            return Ok(0);
-        }
+        self.rotate_active_memtable(tree);
 
         log::trace!("Flushing write buffer");
-        let flush_result = tree
-            .flush(gc_watermark)?
-            .expect("should flush to table files");
+
+        let Some(flush_result) = tree.flush(gc_watermark)? else {
+            return Ok(0);
+        };
 
         Ok(self.register_flush(flush_result, version_seqno))
     }
