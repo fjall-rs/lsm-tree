@@ -75,14 +75,13 @@ impl<'a> Reader<'a> {
             }
         };
 
-        debug_assert_eq!(header.uncompressed_len, {
-            #[expect(clippy::cast_possible_truncation, reason = "values are u32 length max")]
-            {
-                value.len() as u32
-            }
-        });
-
-        Ok(value)
+        #[expect(clippy::cast_possible_truncation, reason = "values are u32 length max")]
+        if value.len() as u32 == header.uncompressed_len {
+            Ok(value)
+        } else {
+            log::error!("Blob value size at {vhandle:?} did not match expected length");
+            Err(crate::Error::Unrecoverable)
+        }
     }
 }
 

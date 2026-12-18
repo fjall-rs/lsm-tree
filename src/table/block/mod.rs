@@ -117,14 +117,13 @@ impl Block {
             }
         };
 
-        debug_assert_eq!(header.uncompressed_length, {
-            #[expect(clippy::cast_possible_truncation, reason = "values are u32 length max")]
-            {
-                data.len() as u32
-            }
-        });
-
-        Ok(Self { header, data })
+        #[expect(clippy::cast_possible_truncation, reason = "blocks are u32 length max")]
+        if data.len() as u32 == header.uncompressed_length {
+            Ok(Self { header, data })
+        } else {
+            log::error!("Block size did not match expected length");
+            Err(crate::Error::Unrecoverable)
+        }
     }
 
     /// Reads a block from a file.
@@ -187,7 +186,42 @@ mod tests {
     use super::*;
     use test_log::test;
 
-    // TODO: Block::from_file roundtrips
+    fn from_file_roundtrip(compression: CompressionType) -> crate::Result<()> {
+        use std::io::Write;
+
+        let mut file = tempfile::tempfile()?;
+
+        // NOTE: Write some junk first, so the block does not start at offset 0
+        file.write_all(b"junk")?;
+
+        let mut buf = vec![];
+        Block::write_into(
+            &mut buf,
+            b"abcdefabcdefabcdef",
+            BlockType::Data,
+            compression,
+        )?;
+        file.write_all(&buf)?;
+
+        #[expect(clippy::cast_possible_truncation)]
+        let handle = BlockHandle::new(BlockOffset(4), buf.len() as u32);
+
+        let block = Block::from_file(&file, handle, compression)?;
+        assert_eq!(b"abcdefabcdefabcdef", &*block.data);
+
+        Ok(())
+    }
+
+    #[test]
+    fn block_from_file_roundtrip_uncompressed() -> crate::Result<()> {
+        from_file_roundtrip(CompressionType::None)
+    }
+
+    #[test]
+    #[cfg(feature = "lz4_flex_0")]
+    fn block_from_file_roundtrip_lz4() -> crate::Result<()> {
+        from_file_roundtrip(CompressionType::Lz4)
+    }
 
     #[test]
     fn block_roundtrip_uncompressed() -> crate::Result<()> {
