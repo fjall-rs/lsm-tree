@@ -7,30 +7,29 @@
 //! ##### NOTE
 //!
 //! > This crate only provides a primitive LSM-tree, not a full storage engine.
+//! > Most importantly, it does not ship with proper persistence (e.g. write-ahead log).
 //! > You probably want to use <https://crates.io/crates/fjall> instead.
-//! > For example, it does not ship with a write-ahead log, so writes are not
-//! > persisted until manually flushing the memtable.
 //!
 //! ##### About
 //!
 //! This crate exports a `Tree` that supports a subset of the `BTreeMap` API.
 //!
-//! LSM-trees are an alternative to B-trees to persist a sorted list of items (e.g. a database table)
+//! LSM-trees (LSMTs) are an alternative to B-trees to persist an ordered list of items (e.g. a database table)
 //! on disk and perform fast lookup queries.
-//! Instead of updating a disk-based data structure in-place,
-//! deltas (inserts and deletes) are added into an in-memory write buffer (`Memtable`).
+//! Instead of updating a disk-based data structure in-place, deltas (inserts and deletes) are added
+//! into an in-memory write buffer (`Memtable`).
 //! Data is then flushed to disk-resident table files when the write buffer reaches some threshold.
 //!
 //! Amassing many tables on disk will degrade read performance and waste disk space, so tables
-//! can be periodically merged into larger tables in a process called `Compaction`.
+//! can be periodically merged in a process called `Compaction`.
 //! Different compaction strategies have different advantages and drawbacks, and should be chosen based
 //! on the workload characteristics.
 //!
 //! Because maintaining an efficient structure is deferred to the compaction process, writing to an LSMT
 //! is very fast (_O(1)_ complexity).
 //!
-//! Keys are limited to 65536 bytes, values are limited to 2^32 bytes. As is normal with any kind of storage
-//! engine, larger keys and values have a bigger performance impact.
+//! Keys are limited to 65536 bytes, values are limited to 1 GiB.
+//! As is normal with any kind of storage engine, larger keys and values have a bigger performance impact.
 
 #![doc(html_logo_url = "https://raw.githubusercontent.com/fjall-rs/lsm-tree/main/logo.png")]
 #![doc(html_favicon_url = "https://raw.githubusercontent.com/fjall-rs/lsm-tree/main/logo.png")]
@@ -93,18 +92,23 @@ pub mod descriptor_table;
 #[doc(hidden)]
 pub mod file_accessor;
 
+/// Compatibility helpers for loading manifests from older on-disk formats.
+#[doc(hidden)]
+pub mod legacy;
+
 mod double_ended_peekable;
 mod error;
 
 #[doc(hidden)]
 pub mod file;
 
+mod file_resolver;
+
 mod hash;
 mod ingestion;
 mod iter_guard;
 mod key;
 mod key_range;
-mod manifest;
 mod memtable;
 mod run_reader;
 mod run_scanner;
@@ -114,8 +118,6 @@ pub mod merge;
 
 #[cfg(feature = "metrics")]
 pub(crate) mod metrics;
-
-// mod multi_reader;
 
 #[doc(hidden)]
 pub mod mvcc_stream;
@@ -145,6 +147,8 @@ pub mod util;
 mod value;
 mod value_type;
 mod version;
+mod version_set;
+
 mod vlog;
 
 /// User defined key (byte array)
@@ -158,6 +162,7 @@ pub type KvPair = (UserKey, UserValue);
 
 #[doc(hidden)]
 pub use {
+    abstract_tree::FlushToTablesResult,
     blob_tree::{handle::BlobIndirection, Guard as BlobGuard},
     checksum::Checksum,
     iter_guard::IterGuardImpl,
@@ -168,6 +173,11 @@ pub use {
     tree::inner::TreeId,
     tree::Guard as StandardGuard,
     value::InternalValue,
+    version::{BlobFileRef, EditRecord, RawVersionData, TableRef, Version, VersionEdit},
+    version_set::SuperVersionSetProvider,
+    version_set::{
+        IoSuperVersionSetProvider, MemorySuperVersionSetProvider, Persister as VersionEditPersister,
+    },
 };
 
 pub use {
@@ -179,6 +189,7 @@ pub use {
     config::{Config, KvSeparationOptions, TreeType},
     descriptor_table::DescriptorTable,
     error::{Error, Result},
+    file_resolver::FileResolver,
     format_version::FormatVersion,
     ingestion::AnyIngestion,
     iter_guard::IterGuard as Guard,
@@ -188,6 +199,7 @@ pub use {
     tree::Tree,
     value::SeqNo,
     value_type::ValueType,
+    version::DEFAULT_LEVEL_COUNT,
     vlog::BlobFile,
 };
 

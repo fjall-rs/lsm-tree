@@ -3,7 +3,8 @@
 // (found in the LICENSE-* files in the repository)
 
 use crate::{
-    blob_tree::ingest::BlobIngestion, tree::ingest::Ingestion, AnyTree, UserKey, UserValue,
+    abstract_tree::FlushToTablesResult, blob_tree::ingest::BlobIngestion, tree::ingest::Ingestion,
+    AnyTree, SeqNo, UserKey, UserValue,
 };
 
 /// Unified ingestion builder over `AnyTree`
@@ -53,14 +54,27 @@ impl AnyIngestion<'_> {
     /// # Examples
     ///
     /// ```
-    /// # use lsm_tree::Config;
+    /// # use lsm_tree::{Config, MemorySuperVersionSetProvider, SequenceNumberCounter};
+    /// # use std::sync::Arc;
     /// # let folder = tempfile::tempdir()?;
-    /// # let tree = Config::new(folder, Default::default(), Default::default()).open()?;
+    /// # let seqno = SequenceNumberCounter::default();
+    /// # let version_set_provider = Arc::new(MemorySuperVersionSetProvider::default());
+    /// # let tree = Config::new(folder, version_set_provider.clone()).open()?;
     /// #
     /// let mut ingestion = tree.ingestion()?;
     /// ingestion.write("a", "abc")?;
     /// ingestion.write_weak_tombstone("b")?;
-    /// ingestion.finish()?;
+    ///
+    /// if let Some((result, ingestion_seqno)) = ingestion.finish(
+    ///     || {
+    ///         version_set_provider
+    ///             .flush_active_memtable(&tree, seqno.next(), 0)
+    ///             .map(|_| ())
+    ///     },
+    ///     || seqno.next(),
+    /// )? {
+    ///     version_set_provider.register_flush(result, ingestion_seqno);
+    /// }
     /// #
     /// # Ok::<(), lsm_tree::Error>(())
     /// ```
@@ -80,10 +94,14 @@ impl AnyIngestion<'_> {
     /// # Errors
     ///
     /// Will return `Err` if an IO error occurs.
-    pub fn finish(self) -> crate::Result<()> {
+    pub fn finish(
+        self,
+        maybe_rotate_and_flush: impl FnOnce() -> crate::Result<()>,
+        get_seqno: impl FnOnce() -> SeqNo,
+    ) -> crate::Result<Option<(FlushToTablesResult, SeqNo)>> {
         match self {
-            Self::Standard(i) => i.finish(),
-            Self::Blob(b) => b.finish(),
+            Self::Standard(i) => i.finish(maybe_rotate_and_flush, get_seqno),
+            Self::Blob(b) => b.finish(maybe_rotate_and_flush, get_seqno),
         }
     }
 }

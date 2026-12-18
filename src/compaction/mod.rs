@@ -21,6 +21,10 @@ pub(crate) mod worker;
 pub use fifo::Strategy as Fifo;
 pub use filter::{CompactionFilter, Factory, ItemAccessor, Verdict};
 pub use leveled::Strategy as Leveled;
+
+#[doc(hidden)]
+pub use major::Strategy as Major;
+
 // pub use tiered::Strategy as SizeTiered;
 
 pub use {fifo::NAME as FIFO_COMPACTION_NAME, leveled::NAME as LEVELED_COMPACTION_NAME};
@@ -95,4 +99,13 @@ pub trait CompactionStrategy {
 
     /// Decides on what to do based on the current state of the LSM-tree's levels
     fn choose(&self, version: &Version, config: &Config, state: &CompactionState) -> Choice;
+
+    /// Size of the tables a compaction with this strategy writes, in bytes.
+    ///
+    /// Also used for major compactions of a tree that uses this strategy.
+    #[doc(hidden)]
+    fn table_target_size(&self) -> u64 {
+        /* 64 MiB */
+        64 * 1_024 * 1_024
+    }
 }

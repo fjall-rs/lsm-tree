@@ -13,7 +13,6 @@ use super::{
 use crate::{
     checksum::{ChecksumType, ChecksummedWriter},
     coding::Encode,
-    file::fsync_directory,
     table::{
         writer::{
             filter::{FilterWriter, FullFilterWriter},
@@ -37,7 +36,7 @@ pub struct LinkedFile {
 }
 
 /// Serializes and compresses values into blocks and writes them to disk as a table
-pub struct Writer {
+pub(super) struct Writer {
     /// Table file path
     pub(crate) path: PathBuf,
 
@@ -96,6 +95,8 @@ pub struct Writer {
 
 impl Writer {
     pub fn new(path: PathBuf, table_id: TableId, initial_level: u8) -> crate::Result<Self> {
+        log::trace!("Creating table writer into {}", path.display());
+
         let writer = BufWriter::with_capacity(u16::MAX.into(), File::create_new(&path)?);
         let writer = ChecksummedWriter::new(writer);
         let mut writer = sfa::Writer::from_writer(writer);
@@ -367,7 +368,7 @@ impl Writer {
 
     // TODO: split meta writing into new function
     #[expect(clippy::too_many_lines)]
-    /// Finishes the table, making sure all data is written durably
+    /// Finishes the table, making sure all of the file's data is written durably.
     pub fn finish(mut self) -> crate::Result<Option<(TableId, Checksum)>> {
         use std::io::Write;
 
@@ -476,6 +477,7 @@ impl Writer {
                 ),
                 meta("seqno#max", &self.meta.highest_seqno.to_le_bytes()),
                 meta("seqno#min", &self.meta.lowest_seqno.to_le_bytes()),
+                meta("seqnos_zeroed", &[0]),
                 meta("table_id", &self.table_id.to_le_bytes()),
                 meta("table_version", &[3u8]),
                 meta(
@@ -518,14 +520,6 @@ impl Writer {
         let mut checksum = self.file_writer.into_inner()?;
         checksum.inner_mut().get_mut().sync_all()?;
         let checksum = checksum.checksum();
-
-        // IMPORTANT: fsync folder on Unix
-
-        #[expect(
-            clippy::expect_used,
-            reason = "if there's no parent folder, something has gone horribly wrong"
-        )]
-        fsync_directory(self.path.parent().expect("should have folder"))?;
 
         log::debug!(
             "Written {} items in {} blocks into new table file #{}, written {} MiB",

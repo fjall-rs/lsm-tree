@@ -4,24 +4,17 @@
 
 use super::meta::Metadata;
 use crate::{
-    checksum::ChecksummedWriter, file::fsync_directory, time::unix_timestamp, vlog::BlobFileId,
+    checksum::ChecksummedWriter,
+    coding::Encode,
+    time::unix_timestamp,
+    vlog::{blob_file::header::BlobHeader, BlobFileId},
     Checksum, CompressionType, KeyRange, SeqNo, TreeId, UserKey,
 };
-use byteorder::{LittleEndian, WriteBytesExt};
 use std::{
     fs::File,
     io::{BufWriter, Write},
     path::{Path, PathBuf},
 };
-
-pub const BLOB_HEADER_MAGIC: &[u8] = b"BLOB";
-
-pub const BLOB_HEADER_LEN: usize = BLOB_HEADER_MAGIC.len()
-    + std::mem::size_of::<u128>() // Checksum
-    + std::mem::size_of::<u64>() // SeqNo
-    + std::mem::size_of::<u16>() // Key length
-    + std::mem::size_of::<u32>() // Real value length
-    + std::mem::size_of::<u32>(); // On-disk value length
 
 #[derive(Clone, Copy)]
 pub enum BlobCompression {
@@ -36,7 +29,7 @@ impl Default for BlobCompression {
 }
 
 /// Blob file writer
-pub struct Writer {
+pub(super) struct Writer {
     pub(crate) tree_id: TreeId,
     pub path: PathBuf,
     pub(crate) blob_file_id: BlobFileId,
@@ -111,6 +104,7 @@ impl Writer {
         self.blob_file_id
     }
 
+    #[expect(clippy::assert_is_empty)]
     pub(crate) fn write_raw(
         &mut self,
         key: &[u8],
@@ -129,23 +123,8 @@ impl Writer {
 
         self.uncompressed_bytes += u64::from(uncompressed_len);
 
-        // NOTE:
-        // BLOB HEADER LAYOUT
-        //
-        // [MAGIC_BYTES; 4B]
-        // [Checksum; 16B]
-        // [Seqno; 8B]
-        // [key len; 2B]
-        // [real val len; 4B]
-        // [on-disk val len; 4B]
-        // [...key; ?]
-        // [...val; ?]
-
-        // Write header
-        self.writer.write_all(BLOB_HEADER_MAGIC)?;
-
         let value = match &self.blob_compression {
-            #[cfg(feature = "lz4")]
+            #[cfg(feature = "lz4_flex_0")]
             BlobCompression::Standard(CompressionType::Lz4) => {
                 std::borrow::Cow::Owned(lz4_flex::compress(value))
             }
@@ -153,41 +132,34 @@ impl Writer {
             _ => std::borrow::Cow::Borrowed(value),
         };
 
-        let checksum = {
+        let data_checksum = {
             let mut hasher = xxhash_rust::xxh3::Xxh3::default();
             hasher.update(key);
             hasher.update(&value);
             hasher.digest128()
         };
 
-        // Write checksum
-        self.writer.write_u128::<LittleEndian>(checksum)?;
+        BlobHeader {
+            data_checksum,
 
-        // Write seqno
-        self.writer.write_u64::<LittleEndian>(seqno)?;
+            #[expect(clippy::cast_possible_truncation, reason = "keys are u16 length max")]
+            key_len: key.len() as u16,
 
-        #[expect(clippy::cast_possible_truncation, reason = "keys are u16 length max")]
-        self.writer.write_u16::<LittleEndian>(key.len() as u16)?;
+            uncompressed_len,
 
-        // Write uncompressed value length
-        self.writer.write_u32::<LittleEndian>(uncompressed_len)?;
+            #[expect(clippy::cast_possible_truncation, reason = "values are u32 length max")]
+            on_disk_len: value.len() as u32,
 
-        // Write compressed (on-disk) value length
-        #[expect(clippy::cast_possible_truncation, reason = "values are u32 length max")]
-        self.writer.write_u32::<LittleEndian>(value.len() as u32)?;
+            seqno,
+        }
+        .encode_into(&mut self.writer)?;
 
         self.writer.write_all(key)?;
         self.writer.write_all(&value)?;
 
         // Update offset
-        self.offset += BLOB_HEADER_MAGIC.len() as u64;
-        self.offset += std::mem::size_of::<u128>() as u64;
-        self.offset += std::mem::size_of::<u64>() as u64;
 
-        self.offset += std::mem::size_of::<u16>() as u64;
-        self.offset += std::mem::size_of::<u32>() as u64;
-        self.offset += std::mem::size_of::<u32>() as u64;
-
+        self.offset += BlobHeader::serialized_len() as u64;
         self.offset += key.len() as u64;
         self.offset += value.len() as u64;
 
@@ -223,6 +195,7 @@ impl Writer {
 
         // Write metadata
         let metadata = Metadata {
+            blob_file_version: 0x4,
             id: self.blob_file_id,
             created_at: unix_timestamp().as_nanos(),
             item_count: self.item_count,
@@ -250,12 +223,6 @@ impl Writer {
         let mut checksum = self.writer.into_inner()?;
         checksum.inner_mut().get_mut().sync_all()?;
         let checksum = checksum.checksum();
-
-        #[expect(
-            clippy::expect_used,
-            reason = "if there's no parent folder, something has gone horribly wrong"
-        )]
-        fsync_directory(self.path.parent().expect("should have folder"))?;
 
         Ok((metadata, checksum))
     }

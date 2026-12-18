@@ -29,7 +29,7 @@ pub struct InternalValue {
 
     /// User-defined value - an arbitrary byte array
     ///
-    /// Supports up to 2^32 bytes
+    /// Supports up to 1 GiB.
     pub value: UserValue,
 }
 
@@ -38,14 +38,18 @@ impl InternalValue {
     ///
     /// # Panics
     ///
-    /// Panics if the key length is empty or greater than 2^16, or the value length is greater than 2^32.
+    /// Panics if the key length is empty or greater than 2^16, or the value length is greater than 1 GiB.
     pub fn new<V: Into<UserValue>>(key: InternalKey, value: V) -> Self {
         let value = value.into();
 
         assert!(!key.user_key.is_empty(), "key may not be empty");
         assert!(
             u32::try_from(value.len()).is_ok(),
-            "values can be 2^32 bytes in length"
+            "1 GiB should fit in u32",
+        );
+        assert!(
+            value.len() <= 1_024 * 1_024 * 1_024,
+            "values can be 1 GiB in length",
         );
 
         Self { key, value }
@@ -55,7 +59,7 @@ impl InternalValue {
     ///
     /// # Panics
     ///
-    /// Panics if the key length is empty or greater than 2^16, or the value length is greater than 2^32.
+    /// Panics if the key length is empty or greater than 2^16, or the value length is greater than 1 GiB.
     pub fn from_components<K: Into<UserKey>, V: Into<UserValue>>(
         user_key: K,
         value: V,
