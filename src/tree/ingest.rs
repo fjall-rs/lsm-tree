@@ -241,8 +241,6 @@ impl<'a> Ingestion<'a> {
             return Ok(None);
         }
 
-        // CRITICAL SECTION: Atomic flush + seqno allocation + registration
-        //
         // We must ensure no concurrent writes interfere between flushing the
         // active memtable and registering the ingested tables. The sequence is:
         //   1. Acquire flush lock (prevents concurrent flushes)

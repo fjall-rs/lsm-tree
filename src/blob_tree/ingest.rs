@@ -163,10 +163,13 @@ impl<'a> BlobIngestion<'a> {
     ) -> crate::Result<Option<(FlushToTablesResult, SeqNo)>> {
         use crate::AbstractTree;
 
+        if self.last_key.is_none() {
+            log::trace!("No data written to BlobIngestion, returning early");
+            return Ok(None);
+        }
+
         let index = self.index().clone();
 
-        // CRITICAL SECTION: Atomic flush + seqno allocation + registration
-        //
         // For BlobTree, we must coordinate THREE components atomically:
         //   1. Index tree memtable flush
         //   2. Value log blob files
