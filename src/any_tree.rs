@@ -60,10 +60,6 @@ impl AbstractTree for AnyTree {
         dispatch!(self, t => t.table_file_cache_size())
     }
 
-    fn version_memtable_size_sum(&self) -> u64 {
-        dispatch!(self, t => t.version_memtable_size_sum())
-    }
-
     fn inner(&self) -> &crate::tree::inner::TreeInner {
         dispatch!(self, t => t.inner())
     }

@@ -72,13 +72,6 @@ pub trait AbstractTree {
     /// Returns the number of cached table file descriptors.
     fn table_file_cache_size(&self) -> usize;
 
-    // TODO: remove
-    #[doc(hidden)]
-    fn version_memtable_size_sum(&self) -> u64 {
-        //self.get_version_history_lock().memtable_size_sum()
-        todo!()
-    }
-
     #[doc(hidden)]
     fn inner(&self) -> &crate::tree::inner::TreeInner;
 
