@@ -44,12 +44,13 @@ impl InternalValue {
 
         assert!(!key.user_key.is_empty(), "key may not be empty");
         assert!(
-            u32::try_from(value.len()).is_ok(),
-            "1 GiB should fit in u32",
+            key.user_key.len() <= crate::MAX_KEY_LEN,
+            "keys can be up to 65'535 in length",
         );
+
         assert!(
-            value.len() <= 1_024 * 1_024 * 1_024,
-            "values can be 1 GiB in length",
+            value.len() <= crate::MAX_VALUE_LEN,
+            "values can be up to 1 GiB in length",
         );
 
         Self { key, value }

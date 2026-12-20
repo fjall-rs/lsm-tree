@@ -662,9 +662,12 @@ impl Tree {
             fsync_directory(&config.path)?;
         }
 
+        let has_non_partitioned_meta = config.index_block_partitioning_policy.is_disabled()
+            || config.filter_block_partitioning_policy.is_disabled();
+
         // Check for < 1 MB shards, which may not be able to
         // hold filter blocks, causing high read latencies
-        if config.cache.shard_capacity() < 1_000_000 {
+        if has_non_partitioned_meta && config.cache.shard_capacity() < 1_000_000 {
             // TODO: we probably really need a documentation page that explains stuff like this
             // TODO: and documents how to tune this better... "the fjall book"...
             log::warn!(

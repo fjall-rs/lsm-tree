@@ -160,6 +160,12 @@ pub type UserValue = Slice;
 /// KV-tuple (key + value)
 pub type KvPair = (UserKey, UserValue);
 
+/// The maximum supported key length
+pub const MAX_KEY_LEN: usize = 65_535; // u16::MAX
+
+/// The maximum supported value length
+pub const MAX_VALUE_LEN: usize = 1_024 * 1_024 * 1_024; // 1 GiB
+
 #[doc(hidden)]
 pub use {
     abstract_tree::FlushToTablesResult,
