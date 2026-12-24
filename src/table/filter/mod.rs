@@ -112,4 +112,27 @@ mod tests {
         assert!((estimated_size as f32) < 1_300_000.0);
         assert!((estimated_size as f32) > 1_100_000.0);
     }
+
+    #[test]
+    fn bloom_estimated_size_no_items() {
+        let policy = BloomConstructionPolicy::BitsPerKey(10.0);
+        assert_eq!(0, policy.estimated_filter_size(0));
+    }
+
+    #[test]
+    fn filter_type_roundtrip() -> crate::Result<()> {
+        for filter_type in [FilterType::StandardBloom, FilterType::BlockedBloom] {
+            assert_eq!(filter_type, FilterType::try_from(u8::from(filter_type))?);
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn filter_type_invalid() {
+        assert!(matches!(
+            FilterType::try_from(u8::MAX),
+            Err(crate::Error::InvalidTag(("FilterType", u8::MAX))),
+        ));
+    }
 }

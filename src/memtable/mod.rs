@@ -389,4 +389,13 @@ mod tests {
             memtable.get(b"abc", 50)
         );
     }
+
+    #[test]
+    fn memtable_flag_rotated() {
+        let memtable = Memtable::new(0);
+        assert!(!memtable.is_flagged_for_rotation());
+
+        memtable.flag_rotated();
+        assert!(memtable.is_flagged_for_rotation());
+    }
 }

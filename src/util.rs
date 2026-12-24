@@ -170,4 +170,22 @@ mod tests {
         assert_eq!(range.start_bound(), Included(&UserKey::new(b"abc")));
         assert_eq!(range.end_bound(), Excluded(&UserKey::new(b"abd")));
     }
+
+    #[test]
+    fn prefixed_range_excluded_start() {
+        let prefix = "abc";
+        let min = 5u8.to_be_bytes();
+        let max = 9u8.to_be_bytes();
+
+        let range = prefixed_range(prefix, (Excluded(min), Included(max)));
+
+        assert_eq!(
+            range.start_bound(),
+            Excluded(&UserKey::new(&[b'a', b'b', b'c', 5]))
+        );
+        assert_eq!(
+            range.end_bound(),
+            Included(&UserKey::new(&[b'a', b'b', b'c', 9]))
+        );
+    }
 }

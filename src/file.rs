@@ -178,4 +178,18 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(1, attempts);
     }
+
+    #[test]
+    fn read_exact_past_end_of_file() -> crate::Result<()> {
+        let mut file = tempfile::tempfile()?;
+        file.write_all(b"hello")?;
+
+        assert_eq!(b"llo", &*read_exact(&file, 2, 3)?);
+        assert!(matches!(
+            read_exact(&file, 2, 4),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof,
+        ));
+
+        Ok(())
+    }
 }

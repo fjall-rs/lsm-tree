@@ -34,3 +34,31 @@ impl TryFrom<u8> for BlockType {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn block_type_roundtrip() -> crate::Result<()> {
+        for block_type in [
+            BlockType::Data,
+            BlockType::Index,
+            BlockType::Filter,
+            BlockType::Meta,
+        ] {
+            assert_eq!(block_type, BlockType::try_from(u8::from(block_type))?);
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn block_type_invalid() {
+        assert!(matches!(
+            BlockType::try_from(4),
+            Err(crate::Error::InvalidTag(("BlockType", 4))),
+        ));
+    }
+}

@@ -91,4 +91,23 @@ mod tests {
             assert_eq!(1, serialized.len());
         }
     }
+
+    #[test]
+    fn compression_display_none() {
+        assert_eq!("none", CompressionType::None.to_string());
+    }
+
+    #[test]
+    fn compression_invalid_tag() {
+        assert!(matches!(
+            CompressionType::decode_from(&mut &[u8::MAX][..]),
+            Err(crate::Error::InvalidTag(("CompressionType", u8::MAX))),
+        ));
+    }
+
+    #[test]
+    #[cfg(feature = "lz4_flex_0")]
+    fn compression_display_lz4() {
+        assert_eq!("lz4", CompressionType::Lz4.to_string());
+    }
 }
