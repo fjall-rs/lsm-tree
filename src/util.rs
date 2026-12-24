@@ -12,9 +12,7 @@ pub use crate::range::prefix_to_range;
 ///
 /// Made for phil.
 ///
-/// # Panics
-///
-/// Panics if the prefix is empty.
+/// If the prefix is empty, the range is used as is.
 pub fn prefixed_range<P: AsRef<[u8]>, K: AsRef<[u8]>, R: RangeBounds<K>>(
     prefix: P,
     range: R,
@@ -24,7 +22,10 @@ pub fn prefixed_range<P: AsRef<[u8]>, K: AsRef<[u8]>, R: RangeBounds<K>>(
     let prefix = prefix.as_ref();
 
     if prefix.is_empty() {
-        return (Unbounded, Unbounded);
+        return (
+            range.start_bound().map(|k| k.as_ref().into()),
+            range.end_bound().map(|k| k.as_ref().into()),
+        );
     }
 
     match (range.start_bound(), range.end_bound()) {
@@ -65,7 +66,7 @@ pub fn prefixed_range<P: AsRef<[u8]>, K: AsRef<[u8]>, R: RangeBounds<K>>(
 mod tests {
     use super::prefixed_range;
     use crate::UserKey;
-    use std::ops::Bound::{Excluded, Included};
+    use std::ops::Bound::{Excluded, Included, Unbounded};
     use std::ops::RangeBounds;
     use test_log::test;
 
@@ -79,11 +80,11 @@ mod tests {
 
         assert_eq!(
             range.start_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', 5]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', 5])),
         );
         assert_eq!(
             range.end_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', 9]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', 9])),
         );
     }
 
@@ -97,11 +98,11 @@ mod tests {
 
         assert_eq!(
             range.start_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', 5]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', 5])),
         );
         assert_eq!(
             range.end_bound(),
-            Excluded(&UserKey::new(&[b'a', b'b', b'c', 9]))
+            Excluded(&UserKey::new(&[b'a', b'b', b'c', 9])),
         );
     }
 
@@ -114,7 +115,7 @@ mod tests {
 
         assert_eq!(
             range.start_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', 5]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', 5])),
         );
         assert_eq!(range.end_bound(), Excluded(&UserKey::new(b"abd")));
     }
@@ -129,7 +130,7 @@ mod tests {
         assert_eq!(range.start_bound(), Included(&UserKey::new(b"abc")));
         assert_eq!(
             range.end_bound(),
-            Excluded(&UserKey::new(&[b'a', b'b', b'c', 9]))
+            Excluded(&UserKey::new(&[b'a', b'b', b'c', 9])),
         );
     }
 
@@ -143,7 +144,7 @@ mod tests {
         assert_eq!(range.start_bound(), Included(&UserKey::new(b"abc")));
         assert_eq!(
             range.end_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', u8::MAX]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', u8::MAX])),
         );
     }
 
@@ -157,7 +158,7 @@ mod tests {
         assert_eq!(range.start_bound(), Included(&UserKey::new(b"abc")));
         assert_eq!(
             range.end_bound(),
-            Excluded(&UserKey::new(&[b'a', b'b', b'c', u8::MAX]))
+            Excluded(&UserKey::new(&[b'a', b'b', b'c', u8::MAX])),
         );
     }
 
@@ -181,11 +182,33 @@ mod tests {
 
         assert_eq!(
             range.start_bound(),
-            Excluded(&UserKey::new(&[b'a', b'b', b'c', 5]))
+            Excluded(&UserKey::new(&[b'a', b'b', b'c', 5])),
         );
         assert_eq!(
             range.end_bound(),
-            Included(&UserKey::new(&[b'a', b'b', b'c', 9]))
+            Included(&UserKey::new(&[b'a', b'b', b'c', 9])),
         );
+    }
+
+    #[test]
+    fn prefixed_range_empty_prefix() {
+        let range = prefixed_range("", "a"..="c");
+        assert_eq!(range.start_bound(), Included(&UserKey::new(b"a")));
+        assert_eq!(range.end_bound(), Included(&UserKey::new(b"c")));
+
+        let range = prefixed_range::<_, &str, _>("", (Excluded("a"), Excluded("c")));
+        assert_eq!(range.start_bound(), Excluded(&UserKey::new(b"a")));
+        assert_eq!(range.end_bound(), Excluded(&UserKey::new(b"c")));
+    }
+
+    #[test]
+    fn prefixed_range_empty_prefix_unbounded() {
+        let range = prefixed_range("", "a"..);
+        assert_eq!(range.start_bound(), Included(&UserKey::new(b"a")));
+        assert_eq!(range.end_bound(), Unbounded);
+
+        let range = prefixed_range::<_, &[u8], _>("", ..);
+        assert_eq!(range.start_bound(), Unbounded);
+        assert_eq!(range.end_bound(), Unbounded);
     }
 }
