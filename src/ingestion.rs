@@ -21,6 +21,20 @@ pub enum AnyIngestion<'a> {
 }
 
 impl AnyIngestion<'_> {
+    /// Sets the target size of the written tables.
+    ///
+    /// Default = 64 MiB
+    #[must_use]
+    pub fn with_table_target_size(self, bytes: u64) -> Self {
+        match self {
+            Self::Standard(i) => Self::Standard(i.with_table_target_size(bytes)),
+            Self::Blob(mut b) => {
+                b.table = b.table.with_table_target_size(bytes);
+                Self::Blob(b)
+            }
+        }
+    }
+
     /// Writes a key-value pair.
     ///
     /// # Errors
