@@ -331,7 +331,7 @@ impl AbstractTree for BlobTree {
         log::debug!("=> to blob file(s) at {}", self.blobs_folder.display());
 
         let mut table_writer = MultiWriter::new(
-            table_folder.clone(),
+            table_folder,
             self.index.table_id_counter.clone(),
             64 * 1_024 * 1_024,
             0,
@@ -432,18 +432,11 @@ impl AbstractTree for BlobTree {
         let tables = result
             .into_iter()
             .map(|(table_id, checksum)| -> crate::Result<Table> {
-                Table::recover(
-                    table_folder.join(table_id.to_string()),
-                    checksum,
-                    0,
-                    self.index.id,
-                    self.index.config.cache.clone(),
-                    self.index.config.descriptor_table.clone(),
-                    pin_filter,
-                    pin_index,
-                    #[cfg(feature = "metrics")]
-                    self.index.metrics.clone(),
-                )
+                self.index
+                    .table_loader(crate::TableRef::new(table_id, checksum))
+                    .pin_filter(pin_filter)
+                    .pin_index(pin_index)
+                    .recover()
             })
             .collect::<crate::Result<Vec<_>>>()?;
 

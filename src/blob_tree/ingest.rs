@@ -223,22 +223,13 @@ impl<'a> BlobIngestion<'a> {
         let tables = results
             .into_iter()
             .map(|(table_id, checksum)| -> crate::Result<Table> {
-                Table::recover(
-                    index
-                        .config
-                        .path
-                        .join(crate::file::TABLES_FOLDER)
-                        .join(table_id.to_string()),
-                    checksum,
-                    global_seqno,
-                    index.id,
-                    index.config.cache.clone(),
-                    index.config.descriptor_table.clone(),
-                    false,
-                    false,
-                    #[cfg(feature = "metrics")]
-                    index.metrics.clone(),
-                )
+                index
+                    .table_loader(crate::TableRef::with_global_seqno(
+                        table_id,
+                        checksum,
+                        global_seqno,
+                    ))
+                    .recover()
             })
             .collect::<crate::Result<Vec<_>>>()?;
 

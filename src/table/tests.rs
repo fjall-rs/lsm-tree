@@ -48,8 +48,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -78,8 +77,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -108,8 +106,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -138,8 +135,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -168,8 +164,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 None,
@@ -216,8 +211,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -245,8 +239,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -274,8 +267,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -304,8 +296,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file.clone(),
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 Some(Arc::new(DescriptorTable::new(10))),
@@ -334,8 +325,7 @@ fn test_with_table(
 
             let table = Table::recover(
                 file,
-                checksum,
-                0,
+                crate::TableRef::new(0, checksum),
                 0,
                 Arc::new(Cache::with_capacity_bytes(1_000_000)),
                 None,
@@ -1219,8 +1209,7 @@ fn table_read_fuzz_1() -> crate::Result<()> {
 
     let table = crate::Table::recover(
         file,
-        crate::Checksum::from_raw(0),
-        0,
+        crate::TableRef::new(0, crate::Checksum::from_raw(0)),
         0,
         Arc::new(crate::Cache::with_capacity_bytes(0)),
         Some(Arc::new(crate::DescriptorTable::new(10))),
@@ -1293,8 +1282,7 @@ fn table_partitioned_index() -> crate::Result<()> {
 
     let table = crate::Table::recover(
         file,
-        crate::Checksum::from_raw(0),
-        0,
+        crate::TableRef::new(0, crate::Checksum::from_raw(0)),
         0,
         Arc::new(crate::Cache::with_capacity_bytes(0)),
         Some(Arc::new(crate::DescriptorTable::new(10))),
@@ -1402,8 +1390,7 @@ fn table_global_seqno() -> crate::Result<()> {
 
     let table = crate::Table::recover(
         file,
-        crate::Checksum::from_raw(0),
-        7,
+        crate::TableRef::with_global_seqno(0, crate::Checksum::from_raw(0), 7),
         0,
         Arc::new(crate::Cache::with_capacity_bytes(0)),
         Some(Arc::new(crate::DescriptorTable::new(10))),
@@ -1451,8 +1438,7 @@ fn table_return_global_seqno() -> crate::Result<()> {
 
     let table = crate::Table::recover(
         file,
-        crate::Checksum::from_raw(0),
-        SEQNO,
+        crate::TableRef::with_global_seqno(0, crate::Checksum::from_raw(0), SEQNO),
         0,
         Arc::new(crate::Cache::with_capacity_bytes(0)),
         Some(Arc::new(crate::DescriptorTable::new(10))),

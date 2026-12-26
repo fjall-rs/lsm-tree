@@ -194,8 +194,11 @@ pub mod v3 {
 
                 Table::recover(
                     path,
-                    table.checksum,
-                    table.global_seqno,
+                    crate::TableRef::with_global_seqno(
+                        table.id,
+                        table.checksum,
+                        table.global_seqno,
+                    ),
                     tree_id,
                     cache.clone(),
                     Some(descriptor_table.clone()),

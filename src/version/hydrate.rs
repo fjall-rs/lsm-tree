@@ -2,7 +2,7 @@ use super::{BlobFileList, BlobFileRef, Level, RawVersionData, Run, Version};
 use crate::{
     abstract_tree::AbstractTree,
     file_accessor::FileAccessor,
-    table::Table,
+    table::loader::TableLoader,
     vlog::blob_file::{Inner as BlobFileInner, Metadata},
     BlobFile, Config, DescriptorTable,
 };
@@ -27,18 +27,16 @@ pub fn hydrate<T: AbstractTree>(raw: &RawVersionData, tree: &T) -> crate::Result
 
         for run in level {
             for table_ref in run {
-                let table = Table::recover(
-                    config.table_file_path(table_ref.id()),
-                    table_ref.checksum(),
-                    table_ref.global_seqno(),
+                let table = TableLoader::new(
+                    config,
                     tree.id(),
-                    config.cache.clone(),
-                    config.descriptor_table.clone(),
-                    pin_filter,
-                    pin_index,
                     #[cfg(feature = "metrics")]
-                    metrics.clone(),
-                )?;
+                    &metrics,
+                    *table_ref,
+                )
+                .pin_filter(pin_filter)
+                .pin_index(pin_index)
+                .recover()?;
 
                 if tables.insert(table_ref.id(), table).is_some() {
                     return Err(crate::Error::Unrecoverable);

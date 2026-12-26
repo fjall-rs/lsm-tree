@@ -392,8 +392,6 @@ impl StandardCompaction {
     }
 
     fn consume_writer(self, opts: &Options, dst_lvl: usize) -> crate::Result<Vec<Table>> {
-        let table_base_folder = self.table_writer.base_path.clone();
-
         let pin_filter = opts.config.filter_block_pinning_policy.get(dst_lvl);
         let pin_index = opts.config.index_block_pinning_policy.get(dst_lvl);
 
@@ -401,18 +399,16 @@ impl StandardCompaction {
             .finish()?
             .into_iter()
             .map(|(table_id, checksum)| -> crate::Result<Table> {
-                Table::recover(
-                    table_base_folder.join(table_id.to_string()),
-                    checksum,
-                    0,
+                crate::table::loader::TableLoader::new(
+                    &opts.config,
                     opts.tree_id,
-                    opts.config.cache.clone(),
-                    opts.config.descriptor_table.clone(),
-                    pin_filter,
-                    pin_index,
                     #[cfg(feature = "metrics")]
-                    opts.metrics.clone(),
+                    &opts.metrics,
+                    crate::TableRef::new(table_id, checksum),
                 )
+                .pin_filter(pin_filter)
+                .pin_index(pin_index)
+                .recover()
             })
             .collect::<crate::Result<Vec<_>>>()
     }

@@ -76,7 +76,7 @@ macro_rules! read_u64 {
 
 impl ParsedMeta {
     #[expect(clippy::expect_used, clippy::too_many_lines)]
-    pub fn load_with_handle(file: &File, handle: &BlockHandle) -> crate::Result<Self> {
+    pub fn load_with_handle(file: &File, handle: &BlockHandle, id: TableId) -> crate::Result<Self> {
         let block = Block::from_file(file, *handle, CompressionType::None)?;
 
         if block.header.block_type != BlockType::Meta {
@@ -137,7 +137,6 @@ impl ParsedMeta {
             "index block restart intervals >1 are not supported for this version",
         );
 
-        let id = read_u64!(block, b"table_id");
         let item_count = read_u64!(block, b"item_count");
         let tombstone_count = read_u64!(block, b"tombstone_count");
         let data_block_count = read_u64!(block, b"block_count#data");

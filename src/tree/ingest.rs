@@ -7,7 +7,6 @@ use crate::{
     abstract_tree::FlushToTablesResult, config::FilterPolicyEntry,
     table::multi_writer::MultiWriter, BlobIndirection, SeqNo, UserKey, UserValue,
 };
-use std::path::PathBuf;
 
 pub const INITIAL_CANONICAL_LEVEL: usize = 1;
 
@@ -18,7 +17,6 @@ pub const INITIAL_CANONICAL_LEVEL: usize = 1;
 /// Ingested data bypasses memtables and is written directly into new tables,
 /// using the same table writer configuration that is used for flush and compaction.
 pub struct Ingestion<'a> {
-    folder: PathBuf,
     tree: &'a Tree,
     pub(crate) writer: MultiWriter,
     seqno: SeqNo,
@@ -32,8 +30,7 @@ impl<'a> Ingestion<'a> {
     ///
     /// Will return `Err` if an IO error occurs.
     pub fn new(tree: &'a Tree) -> crate::Result<Self> {
-        let folder = tree.config.path.join(crate::file::TABLES_FOLDER);
-        log::debug!("Ingesting into tables in {}", folder.display());
+        log::debug!("Ingesting into tree in {}", tree.config.path.display());
 
         let index_partitioning = tree
             .config
@@ -47,7 +44,7 @@ impl<'a> Ingestion<'a> {
 
         // TODO: maybe create a PrepareMultiWriter that can be used by flush, ingest and compaction worker
         let mut writer = MultiWriter::new(
-            folder.clone(),
+            tree.config.path.join(crate::file::TABLES_FOLDER),
             tree.table_id_counter.clone(),
             64 * 1_024 * 1_024,
             6,
@@ -102,7 +99,6 @@ impl<'a> Ingestion<'a> {
         }
 
         Ok(Self {
-            folder,
             tree,
             writer,
             seqno: 0,
@@ -288,18 +284,13 @@ impl<'a> Ingestion<'a> {
         let tables = results
             .into_iter()
             .map(|(table_id, checksum)| -> crate::Result<Table> {
-                Table::recover(
-                    self.folder.join(table_id.to_string()),
-                    checksum,
-                    global_seqno,
-                    self.tree.id,
-                    self.tree.config.cache.clone(),
-                    self.tree.config.descriptor_table.clone(),
-                    false,
-                    false,
-                    #[cfg(feature = "metrics")]
-                    self.tree.metrics.clone(),
-                )
+                self.tree
+                    .table_loader(crate::TableRef::with_global_seqno(
+                        table_id,
+                        checksum,
+                        global_seqno,
+                    ))
+                    .recover()
             })
             .collect::<crate::Result<Vec<_>>>()?;
 

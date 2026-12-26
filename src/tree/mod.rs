@@ -326,18 +326,10 @@ impl AbstractTree for Tree {
         let tables = result
             .into_iter()
             .map(|(table_id, checksum)| -> crate::Result<Table> {
-                Table::recover(
-                    folder.join(table_id.to_string()),
-                    checksum,
-                    0,
-                    self.id,
-                    self.config.cache.clone(),
-                    self.config.descriptor_table.clone(),
-                    pin_filter,
-                    pin_index,
-                    #[cfg(feature = "metrics")]
-                    self.metrics.clone(),
-                )
+                self.table_loader(crate::TableRef::new(table_id, checksum))
+                    .pin_filter(pin_filter)
+                    .pin_index(pin_index)
+                    .recover()
             })
             .collect::<crate::Result<Vec<_>>>()?;
 
@@ -442,6 +434,20 @@ impl AbstractTree for Tree {
 }
 
 impl Tree {
+    /// Returns a loader for one of the tree's tables.
+    pub(crate) fn table_loader(
+        &self,
+        table_ref: crate::TableRef,
+    ) -> crate::table::loader::TableLoader<'_> {
+        crate::table::loader::TableLoader::new(
+            &self.config,
+            self.id,
+            #[cfg(feature = "metrics")]
+            &self.metrics,
+            table_ref,
+        )
+    }
+
     #[doc(hidden)]
     pub fn create_internal_range<'a, K: AsRef<[u8]> + 'a, R: RangeBounds<K> + 'a>(
         version: SuperVersion,

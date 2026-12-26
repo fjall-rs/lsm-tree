@@ -10,6 +10,7 @@ mod id;
 mod index_block;
 mod inner;
 mod iter;
+pub(crate) mod loader;
 mod meta;
 pub(crate) mod multi_writer;
 mod regions;
@@ -451,8 +452,7 @@ impl Table {
     )]
     pub fn recover(
         file_path: PathBuf,
-        checksum: Checksum,
-        global_seqno: SeqNo,
+        table_ref: crate::TableRef,
         tree_id: TreeId,
         cache: Arc<Cache>,
         descriptor_table: Option<Arc<DescriptorTable>>,
@@ -463,6 +463,12 @@ impl Table {
         use meta::ParsedMeta;
         use regions::ParsedRegions;
         use std::sync::atomic::AtomicBool;
+
+        let crate::TableRef {
+            id,
+            checksum,
+            global_seqno,
+        } = table_ref;
 
         log::debug!("Recovering table from file {}", file_path.display());
         let mut file = std::fs::File::open(&file_path)?;
@@ -477,7 +483,7 @@ impl Table {
         let regions = ParsedRegions::parse_from_toc(trailer.toc())?;
 
         log::trace!("Reading meta block, with meta_ptr={:?}", regions.metadata);
-        let metadata = ParsedMeta::load_with_handle(&file, &regions.metadata)?;
+        let metadata = ParsedMeta::load_with_handle(&file, &regions.metadata, id)?;
 
         let file = Arc::new(file);
 
