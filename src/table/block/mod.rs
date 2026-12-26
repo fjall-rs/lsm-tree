@@ -60,8 +60,8 @@ impl Block {
         let data = match compression {
             CompressionType::None => data,
 
-            #[cfg(feature = "lz4_flex_0")]
-            CompressionType::Lz4 => &lz4_flex::compress(data),
+            #[cfg(feature = "lz4_flex_1")]
+            CompressionType::Lz4 => &lz4_flex::block::compress(data),
         };
 
         #[expect(clippy::cast_possible_truncation, reason = "blocks are limited to u32")]
@@ -104,13 +104,13 @@ impl Block {
         let data = match compression {
             CompressionType::None => raw_data,
 
-            #[cfg(feature = "lz4_flex_0")]
+            #[cfg(feature = "lz4_flex_1")]
             CompressionType::Lz4 => {
                 #[warn(unsafe_code)]
                 let mut builder =
                     unsafe { Slice::builder_unzeroed(header.uncompressed_length as usize) };
 
-                lz4_flex::decompress_into(&raw_data, &mut builder)
+                lz4_flex::block::decompress_into(&raw_data, &mut builder)
                     .map_err(|_| crate::Error::Decompress(compression))?;
 
                 builder.freeze().into()
@@ -159,7 +159,7 @@ impl Block {
                 value
             }
 
-            #[cfg(feature = "lz4_flex_0")]
+            #[cfg(feature = "lz4_flex_1")]
             CompressionType::Lz4 => {
                 // NOTE: We know that a header always exists and data is never empty
                 // So the slice is fine
@@ -170,7 +170,7 @@ impl Block {
                 let mut builder =
                     unsafe { Slice::builder_unzeroed(header.uncompressed_length as usize) };
 
-                lz4_flex::decompress_into(raw_data, &mut builder)
+                lz4_flex::block::decompress_into(raw_data, &mut builder)
                     .map_err(|_| crate::Error::Decompress(compression))?;
 
                 builder.freeze().into()
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "lz4_flex_0")]
+    #[cfg(feature = "lz4_flex_1")]
     fn block_from_file_roundtrip_lz4() -> crate::Result<()> {
         from_file_roundtrip(CompressionType::Lz4)
     }
@@ -243,7 +243,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    #[cfg(feature = "lz4_flex_0")]
+    #[cfg(feature = "lz4_flex_1")]
     fn block_roundtrip_lz4() -> crate::Result<()> {
         let mut writer = vec![];
 

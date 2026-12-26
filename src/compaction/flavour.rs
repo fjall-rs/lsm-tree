@@ -35,7 +35,7 @@ fn find_blob<I: Iterator<Item = crate::Result<ScanEntry>>>(
 
 /// Converts the on-disk bytes of a blob from one compression to another, if necessary.
 #[cfg_attr(
-    not(feature = "lz4_flex_0"),
+    not(feature = "lz4_flex_1"),
     expect(clippy::unnecessary_wraps, unused_variables)
 )]
 fn transcode_blob(
@@ -51,9 +51,9 @@ fn transcode_blob(
     let value = match from {
         CompressionType::None => Cow::Borrowed(on_disk_value),
 
-        #[cfg(feature = "lz4_flex_0")]
+        #[cfg(feature = "lz4_flex_1")]
         CompressionType::Lz4 => Cow::Owned(
-            lz4_flex::decompress(on_disk_value, uncompressed_len as usize)
+            lz4_flex::block::decompress(on_disk_value, uncompressed_len as usize)
                 .map_err(|_| crate::Error::Decompress(from))?,
         ),
     };
@@ -61,8 +61,8 @@ fn transcode_blob(
     Ok(match to {
         CompressionType::None => value,
 
-        #[cfg(feature = "lz4_flex_0")]
-        CompressionType::Lz4 => Cow::Owned(lz4_flex::compress(&value)),
+        #[cfg(feature = "lz4_flex_1")]
+        CompressionType::Lz4 => Cow::Owned(lz4_flex::block::compress(&value)),
     })
 }
 

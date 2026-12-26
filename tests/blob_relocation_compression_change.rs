@@ -1,4 +1,4 @@
-#![cfg(feature = "lz4_flex_0")]
+#![cfg(feature = "lz4_flex_1")]
 
 use lsm_tree::{
     get_tmp_folder, AbstractTree, CompressionType, KvSeparationOptions,
