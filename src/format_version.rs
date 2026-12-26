@@ -43,3 +43,27 @@ impl TryFrom<u8> for FormatVersion {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn format_version_roundtrip() {
+        for version in [FormatVersion::V1, FormatVersion::V2, FormatVersion::V3] {
+            assert_eq!(Ok(version), FormatVersion::try_from(u8::from(version)));
+        }
+    }
+
+    #[test]
+    fn format_version_invalid() {
+        assert_eq!(Err(()), FormatVersion::try_from(0));
+        assert_eq!(Err(()), FormatVersion::try_from(4));
+    }
+
+    #[test]
+    fn format_version_display() {
+        assert_eq!("3", FormatVersion::V3.to_string());
+    }
+}
