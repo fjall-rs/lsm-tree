@@ -20,6 +20,16 @@ pub enum AnyIngestion<'a> {
     Blob(BlobIngestion<'a>),
 }
 
+/// Calls the same method on whichever ingestion type is inside
+macro_rules! dispatch {
+    ($self:expr, $ingestion:ident => $call:expr) => {
+        match $self {
+            AnyIngestion::Standard($ingestion) => $call,
+            AnyIngestion::Blob($ingestion) => $call,
+        }
+    };
+}
+
 impl AnyIngestion<'_> {
     /// Sets the target size of the written tables.
     ///
@@ -28,10 +38,7 @@ impl AnyIngestion<'_> {
     pub fn with_table_target_size(self, bytes: u64) -> Self {
         match self {
             Self::Standard(i) => Self::Standard(i.with_table_target_size(bytes)),
-            Self::Blob(mut b) => {
-                b.table = b.table.with_table_target_size(bytes);
-                Self::Blob(b)
-            }
+            Self::Blob(b) => Self::Blob(b.with_table_target_size(bytes)),
         }
     }
 
@@ -45,10 +52,7 @@ impl AnyIngestion<'_> {
         key: K,
         value: V,
     ) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write(key.into(), value.into()),
-            Self::Blob(b) => b.write(key.into(), value.into()),
-        }
+        dispatch!(self, i => i.write(key.into(), value.into()))
     }
 
     /// Writes a tombstone for a key.
@@ -57,10 +61,7 @@ impl AnyIngestion<'_> {
     ///
     /// Will return `Err` if an IO error occurs.
     pub fn write_tombstone<K: Into<UserKey>>(&mut self, key: K) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write_tombstone(key.into()),
-            Self::Blob(b) => b.write_tombstone(key.into()),
-        }
+        dispatch!(self, i => i.write_tombstone(key.into()))
     }
 
     /// Writes a weak tombstone for a key.
@@ -97,10 +98,7 @@ impl AnyIngestion<'_> {
     ///
     /// Will return `Err` if an IO error occurs.
     pub fn write_weak_tombstone<K: Into<UserKey>>(&mut self, key: K) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write_weak_tombstone(key.into()),
-            Self::Blob(b) => b.write_weak_tombstone(key.into()),
-        }
+        dispatch!(self, i => i.write_weak_tombstone(key.into()))
     }
 
     /// Finalizes ingestion and registers created tables (and blob files if present).
@@ -113,10 +111,7 @@ impl AnyIngestion<'_> {
         maybe_rotate_and_flush: impl FnOnce() -> crate::Result<()>,
         get_seqno: impl FnOnce() -> SeqNo,
     ) -> crate::Result<Option<(FlushToTablesResult, SeqNo)>> {
-        match self {
-            Self::Standard(i) => i.finish(maybe_rotate_and_flush, get_seqno),
-            Self::Blob(b) => b.finish(maybe_rotate_and_flush, get_seqno),
-        }
+        dispatch!(self, i => i.finish(maybe_rotate_and_flush, get_seqno))
     }
 }
 
