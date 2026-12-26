@@ -57,3 +57,24 @@ impl From<ValueType> for u8 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn value_type_roundtrip() {
+        use strum::IntoEnumIterator;
+
+        for value_type in ValueType::iter() {
+            assert_eq!(Ok(value_type), ValueType::try_from(u8::from(value_type)));
+        }
+    }
+
+    #[test]
+    fn value_type_invalid() {
+        assert_eq!(Err(()), ValueType::try_from(3));
+        assert_eq!(Err(()), ValueType::try_from(5));
+    }
+}

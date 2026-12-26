@@ -316,3 +316,65 @@ impl VersionEdit {
         self.0.iter()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blob_tree::FragmentationEntry;
+    use test_log::test;
+
+    #[test]
+    fn version_edit_roundtrip() -> crate::Result<()> {
+        let checksum = Checksum::from_raw(1_234);
+
+        let mut frag_map = FragmentationMap::default();
+        frag_map.insert(7, FragmentationEntry::new(1, 2, 3));
+
+        let edit = VersionEdit::new(vec![
+            EditRecord::AddTables {
+                level: 3,
+                tables: vec![TableRef {
+                    id: 1,
+                    checksum,
+                    global_seqno: 5,
+                }],
+            },
+            EditRecord::AddBlobFiles {
+                blob_files: vec![BlobFileRef { id: 2, checksum }],
+            },
+            EditRecord::DropTables(vec![3, 4]),
+            EditRecord::MoveTables {
+                dst_lvl: 6,
+                tables: vec![5, 6],
+            },
+            EditRecord::DropBlobFiles(vec![7, 8]),
+            EditRecord::SetVersionSeqno(9),
+            EditRecord::UpdateFragMap(frag_map),
+            EditRecord::SetFlushWatermark(10),
+        ]);
+
+        let bytes = edit.encode_into_vec();
+        assert_eq!(edit, VersionEdit::decode_from(&mut &bytes[..])?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn edit_record_invalid_tag() {
+        assert!(matches!(
+            EditRecord::decode_from(&mut &[u8::MAX][..]),
+            Err(crate::Error::InvalidTag(("EditRecord", u8::MAX))),
+        ));
+    }
+
+    #[test]
+    fn edit_record_invalid_checksum_type() {
+        // Tag, (level,) count, ID, checksum type
+        for bytes in [&[0, 0, 1, 0, 9][..], &[1, 1, 0, 9][..]] {
+            assert!(matches!(
+                EditRecord::decode_from(&mut &*bytes),
+                Err(crate::Error::InvalidTag(("ChecksumType", 9))),
+            ));
+        }
+    }
+}

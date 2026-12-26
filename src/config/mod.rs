@@ -536,3 +536,21 @@ impl Config {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn tree_type_roundtrip() {
+        for tree_type in [TreeType::Standard, TreeType::Blob] {
+            assert_eq!(Ok(tree_type), TreeType::try_from(u8::from(tree_type)));
+        }
+    }
+
+    #[test]
+    fn tree_type_invalid() {
+        assert_eq!(Err(()), TreeType::try_from(2));
+    }
+}

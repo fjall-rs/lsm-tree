@@ -42,3 +42,23 @@ impl BlockSizePolicy {
         Self(policy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn block_size_policy_uses_last_entry_for_deeper_levels() {
+        let policy = BlockSizePolicy::new([4_096, 8_192]);
+        assert_eq!(4_096, policy.get(0));
+        assert_eq!(8_192, policy.get(1));
+        assert_eq!(8_192, policy.get(6));
+    }
+
+    #[test]
+    #[should_panic(expected = "may not be empty")]
+    fn block_size_policy_empty() {
+        let _ = BlockSizePolicy::new([]);
+    }
+}

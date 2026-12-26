@@ -128,3 +128,21 @@ impl<R: std::io::Read> std::io::Read for ChecksummedReader<R> {
         Ok(n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn checksum_check() {
+        let a = Checksum::from_raw(1);
+        let b = Checksum::from_raw(2);
+
+        assert!(a.check(a).is_ok());
+        assert!(matches!(
+            a.check(b),
+            Err(crate::Error::ChecksumMismatch { got, expected }) if got == a && expected == b,
+        ));
+    }
+}
