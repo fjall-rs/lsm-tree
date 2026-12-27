@@ -67,6 +67,24 @@ impl<'a> BlobIngestion<'a> {
         })
     }
 
+    /// Sets the target size of the written tables.
+    ///
+    /// Default = 64 MiB
+    #[must_use]
+    pub fn with_table_target_size(mut self, bytes: u64) -> Self {
+        self.table = self.table.with_table_target_size(bytes);
+        self
+    }
+
+    /// Sets the target size of the written blob files.
+    ///
+    /// Defaults to the blob file target size of the tree's key-value separation options.
+    #[must_use]
+    pub fn with_blob_file_target_size(mut self, bytes: u64) -> Self {
+        self.blob = self.blob.use_target_size(bytes);
+        self
+    }
+
     /// Writes a key-value pair.
     ///
     /// # Errors

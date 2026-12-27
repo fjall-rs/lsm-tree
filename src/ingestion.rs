@@ -42,6 +42,19 @@ impl AnyIngestion<'_> {
         }
     }
 
+    /// Sets the target size of the written blob files.
+    ///
+    /// Defaults to the blob file target size of the tree's key-value separation options.
+    ///
+    /// Does nothing if the tree does not use key-value separation.
+    #[must_use]
+    pub fn with_blob_file_target_size(self, bytes: u64) -> Self {
+        match self {
+            Self::Standard(i) => Self::Standard(i),
+            Self::Blob(b) => Self::Blob(b.with_blob_file_target_size(bytes)),
+        }
+    }
+
     /// Writes a key-value pair.
     ///
     /// # Errors
