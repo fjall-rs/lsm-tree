@@ -7,6 +7,7 @@ use crate::table::{Block, BlockOffset};
 use crate::{GlobalTableId, UserValue};
 use quick_cache::sync::Cache as QuickCache;
 use quick_cache::Weighter;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 const TAG_BLOCK: u8 = 0;
 const TAG_BLOB: u8 = 1;
@@ -70,7 +71,7 @@ pub struct Cache {
     data: QuickCache<CacheKey, Item, BlockWeighter, rustc_hash::FxBuildHasher>,
 
     /// Capacity in bytes
-    capacity: u64,
+    capacity: AtomicU64,
 }
 
 impl Cache {
@@ -96,7 +97,7 @@ impl Cache {
 
         Self {
             data: quick_cache,
-            capacity: bytes,
+            capacity: AtomicU64::new(bytes),
         }
     }
 
@@ -109,7 +110,19 @@ impl Cache {
     /// Returns the cache capacity in bytes.
     #[must_use]
     pub fn capacity(&self) -> u64 {
-        self.capacity
+        self.capacity.load(Relaxed)
+    }
+
+    /// Changes the cache capacity to roughly `bytes` bytes.
+    ///
+    /// The cache can be resized while it is in use.
+    ///
+    /// When shrinking, items are evicted until the cache fits into the new capacity
+    /// before this function returns; the shards are resized one after another, each being
+    /// locked while it evicts. When growing, cached items are kept.
+    pub fn set_capacity(&self, bytes: u64) {
+        self.data.set_capacity(bytes);
+        self.capacity.store(bytes, Relaxed);
     }
 
     /// Returns a cache shard's capacity in bytes.
