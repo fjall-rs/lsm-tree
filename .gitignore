@@ -24,3 +24,6 @@ profile.json
 fuzz*/**/out*
 
 old
+
+# Test harness
+test_harness/crashes

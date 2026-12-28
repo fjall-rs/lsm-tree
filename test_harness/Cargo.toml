@@ -1,0 +1,38 @@
+[package]
+name = "lsm-tree-test-harness"
+description = "Randomized test harnesses for lsm-tree"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+lsm-tree = { path = "..", features = ["lz4_flex_1"] }
+log = "0.4.27"
+clap = { version = "4.6", features = ["derive"] }
+rand = "0.10.0"
+tempfile = "3.20.0"
+
+[profile.release]
+debug = true
+overflow-checks = true
+debug-assertions = true
+
+[[bin]]
+name = "io_recovery"
+path = "src/bin/io_recovery.rs"
+
+[[bin]]
+name = "model"
+path = "src/bin/model.rs"
+
+[[bin]]
+name = "stress"
+path = "src/bin/stress.rs"
+
+[[bin]]
+name = "model_filter"
+path = "src/bin/model_filter.rs"
+
+[[bin]]
+name = "corrupt"
+path = "src/bin/corrupt.rs"
