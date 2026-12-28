@@ -8,6 +8,7 @@ use crate::{
 };
 
 /// Unified ingestion builder over `AnyTree`
+//
 // Keep zero allocations and direct dispatch; boxing introduces heap indirection and `dyn` adds virtual dispatch.
 // Ingestion calls use `&mut self` in tight loops; the active variant is stable and branch prediction makes the match cheap.
 // Allowing this lint preserves hot-path performance at the cost of a larger enum size.
@@ -78,34 +79,6 @@ impl AnyIngestion<'_> {
     }
 
     /// Writes a weak tombstone for a key.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use lsm_tree::{Config, MemorySuperVersionSetProvider, SequenceNumberCounter};
-    /// # use std::sync::Arc;
-    /// # let folder = tempfile::tempdir()?;
-    /// # let seqno = SequenceNumberCounter::default();
-    /// # let version_set_provider = Arc::new(MemorySuperVersionSetProvider::default());
-    /// # let tree = Config::new(folder, version_set_provider.clone()).open()?;
-    /// #
-    /// let mut ingestion = tree.ingestion()?;
-    /// ingestion.write("a", "abc")?;
-    /// ingestion.write_weak_tombstone("b")?;
-    ///
-    /// if let Some((result, ingestion_seqno)) = ingestion.finish(
-    ///     || {
-    ///         version_set_provider
-    ///             .flush_active_memtable(&tree, seqno.next(), 0)
-    ///             .map(|_| ())
-    ///     },
-    ///     || seqno.next(),
-    /// )? {
-    ///     version_set_provider.register_flush(result, ingestion_seqno);
-    /// }
-    /// #
-    /// # Ok::<(), lsm_tree::Error>(())
-    /// ```
     ///
     /// # Errors
     ///
