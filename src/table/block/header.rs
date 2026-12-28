@@ -5,7 +5,7 @@
 use super::Checksum;
 use crate::checksum::{ChecksummedReader, ChecksummedWriter};
 use crate::coding::{Decode, Encode};
-use crate::file::MAGIC_BYTES;
+use crate::file::{MAGIC_BYTES, MAGIC_BYTES_V3};
 use crate::table::block::BlockType;
 use byteorder::{ReadBytesExt, WriteBytesExt};
 use std::io::{Read, Write};
@@ -88,7 +88,7 @@ impl Decode for Header {
         let mut magic = [0u8; MAGIC_BYTES.len()];
         protected_reader.read_exact(&mut magic)?;
 
-        if magic != MAGIC_BYTES {
+        if magic != MAGIC_BYTES && magic != MAGIC_BYTES_V3 {
             return Err(crate::Error::InvalidHeader("Block"));
         }
 

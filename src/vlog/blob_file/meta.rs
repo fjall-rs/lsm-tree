@@ -51,8 +51,6 @@ pub const METADATA_HEADER_MAGIC: &[u8] = b"META";
 pub struct Metadata {
     pub blob_file_version: u8,
 
-    pub id: BlobFileId,
-
     pub created_at: u128,
 
     /// Number of KV-pairs in the blob file
@@ -88,7 +86,6 @@ impl Metadata {
             meta("crate_version", env!("CARGO_PKG_VERSION").as_bytes()),
             meta("created_at", &self.created_at.to_le_bytes()),
             meta("file_size", &self.total_compressed_bytes.to_le_bytes()),
-            meta("id", &self.id.to_le_bytes()),
             meta("item_count", &self.item_count.to_le_bytes()),
             meta("key#max", self.key_range.max()),
             meta("key#min", self.key_range.min()),
@@ -130,7 +127,6 @@ impl Metadata {
         let block = Block::from_reader(reader, CompressionType::None)?;
         let block = DataBlock::new(block);
 
-        let id = read_u64!(block, b"id");
         let created_at = read_u128!(block, b"created_at");
         let item_count = read_u64!(block, b"item_count");
         let file_size = read_u64!(block, b"file_size");
@@ -163,7 +159,6 @@ impl Metadata {
 
         Ok(Self {
             blob_file_version,
-            id,
             created_at,
             compression,
             item_count,
@@ -184,7 +179,6 @@ mod tests {
     fn test_blob_file_meta_roundtrip() {
         let meta = Metadata {
             blob_file_version: 0x3,
-            id: 0,
             created_at: 1_234_567_890,
             compression: CompressionType::None,
             item_count: 100,

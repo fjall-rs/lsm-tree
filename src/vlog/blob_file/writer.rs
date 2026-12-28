@@ -196,7 +196,6 @@ impl Writer {
         // Write metadata
         let metadata = Metadata {
             blob_file_version: 0x4,
-            id: self.blob_file_id,
             created_at: unix_timestamp().as_nanos(),
             item_count: self.item_count,
             total_compressed_bytes: self.written_blob_bytes,

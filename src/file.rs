@@ -5,7 +5,10 @@
 use crate::Slice;
 use std::{fs::File, path::Path};
 
-pub const MAGIC_BYTES: [u8; 4] = [b'L', b'S', b'M', 3];
+pub const MAGIC_BYTES: [u8; 4] = [b'L', b'S', b'M', 0x4];
+
+/// Magic bytes of v3 files, which can still be read
+pub const MAGIC_BYTES_V3: [u8; 4] = [b'L', b'S', b'M', 0x3];
 
 pub const TABLES_FOLDER: &str = "tables";
 pub const BLOBS_FOLDER: &str = "blobs";

@@ -31,7 +31,6 @@ pub enum EditRecord {
         blob_files: Vec<BlobFileRef>,
     },
 
-    // TODO: add lvl param
     /// Some tables were dropped
     DropTables(Vec<TableId>),
 

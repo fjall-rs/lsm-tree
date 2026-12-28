@@ -8,7 +8,7 @@ pub use builder::Builder;
 
 use super::bit_array::BitArrayReader;
 use crate::{
-    file::MAGIC_BYTES,
+    file::{MAGIC_BYTES, MAGIC_BYTES_V3},
     table::filter::{standard_bloom::builder::secondary_hash, FilterType},
 };
 use byteorder::{LittleEndian, ReadBytesExt};
@@ -41,7 +41,7 @@ impl<'a> StandardBloomFilterReader<'a> {
         let mut magic = [0u8; MAGIC_BYTES.len()];
         reader.read_exact(&mut magic)?;
 
-        if magic != MAGIC_BYTES {
+        if magic != MAGIC_BYTES && magic != MAGIC_BYTES_V3 {
             return Err(crate::Error::InvalidHeader("BloomFilter"));
         }
 

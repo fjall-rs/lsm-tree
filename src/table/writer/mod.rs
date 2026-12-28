@@ -409,7 +409,7 @@ impl Writer {
         }
 
         self.file_writer.start("table_version")?;
-        self.file_writer.write_all(&[0x3])?;
+        self.file_writer.write_all(&[0x4])?;
 
         // Write metadata
         self.file_writer.start("meta")?;
@@ -478,7 +478,7 @@ impl Writer {
                 meta("seqno#max", &self.meta.highest_seqno.to_le_bytes()),
                 meta("seqno#min", &self.meta.lowest_seqno.to_le_bytes()),
                 meta("seqnos_zeroed", &[0]),
-                meta("table_version", &[3u8]),
+                meta("table_version", &[0x4_u8]),
                 meta(
                     "tombstone_count",
                     &(self.meta.tombstone_count as u64).to_le_bytes(),

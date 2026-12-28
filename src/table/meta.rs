@@ -95,9 +95,9 @@ impl ParsedMeta {
                 .expect("Table version should exist")
                 .value;
 
-            assert_eq!(
-                [3u8],
-                &*table_version,
+            // NOTE: v3 tables can still be read
+            assert!(
+                matches!(&*table_version, [3 | 4]),
                 "unspported table version {}",
                 table_version[0],
             );
