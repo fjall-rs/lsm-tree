@@ -69,6 +69,7 @@ impl RawVersionData {
     /// Panics when an add record contains a duplicate ID or refers to a level
     /// outside the fixed level count. Invalid drops and moves are logged and
     /// otherwise ignored.
+    #[expect(clippy::too_many_lines)]
     pub fn apply(&mut self, edit: &VersionEdit) {
         for record in edit.iter() {
             match record {
