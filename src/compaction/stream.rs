@@ -188,24 +188,34 @@ impl<'a, I: Iterator<Item = Item>, F: StreamFilter + 'a> Iterator for Compaction
 
                     // NOTE: Only item of this key and thus latest version, so return it no matter what
                     // ...
-                } else if peeked.key.seqno < self.gc_seqno_threshold {
+                } else if head.key.seqno <= self.gc_seqno_threshold {
                     if head.key.value_type == ValueType::Tombstone && self.evict_tombstones {
                         fail_iter!(self.drain_key(&head.key.user_key));
                         continue;
                     }
 
                     // NOTE: If next item is an actual value, and current value is weak tombstone,
-                    // drop the tombstone
+                    // they cancel each other out
                     let drop_weak_tombstone = peeked.key.value_type == ValueType::Value
                         && head.key.value_type == ValueType::WeakTombstone;
+
+                    if drop_weak_tombstone {
+                        // IMPORTANT: Only the cancelled value is dropped, not the rest of the key:
+                        // a weak tombstone only cancels the newest value, so the key's next
+                        // version (e.g. an older weak tombstone, which still has to cancel a
+                        // value in a lower level) becomes its newest version
+                        if let Some(Ok(cancelled)) = self.inner.next() {
+                            if let Some(watcher) = &mut self.dropped_callback {
+                                watcher.on_dropped(&cancelled);
+                            }
+                        }
+
+                        continue;
+                    }
 
                     // NOTE: Next item is expired,
                     // so the tail of this user key is entirely expired, so drain it all
                     fail_iter!(self.drain_key(&head.key.user_key));
-
-                    if drop_weak_tombstone {
-                        continue;
-                    }
                 }
             } else if head.is_tombstone() && self.evict_tombstones {
                 continue;
@@ -530,6 +540,70 @@ mod tests {
             iter.next().unwrap()?,
         );
 
+        iter_closed!(iter);
+
+        Ok(())
+    }
+
+    /// Insert, weak remove, insert, weak remove: the newest pair cancels out, but the older
+    /// weak tombstone is kept, it still has to cancel the first value in a lower level
+    /// (otherwise that value comes back)
+    #[test]
+    #[expect(clippy::unwrap_used)]
+    fn compaction_stream_weak_tombstone_cancel_keeps_older_versions() -> crate::Result<()> {
+        #[rustfmt::skip]
+        let mut vec = stream![
+          "a", "", "W",
+          "a", "v2", "V",
+          "a", "", "W",
+        ];
+        vec.push(InternalValue::from_components(
+            "b",
+            "other",
+            999,
+            ValueType::Value,
+        ));
+
+        let older_weak_tombstone = vec.get(2).cloned().unwrap();
+
+        let iter = vec.iter().cloned().map(Ok);
+        let mut iter = CompactionStream::new(iter, 999);
+
+        assert_eq!(older_weak_tombstone, iter.next().unwrap()?);
+        assert_eq!(
+            InternalValue::from_components(*b"b", *b"other", 999, ValueType::Value),
+            iter.next().unwrap()?,
+        );
+
+        iter_closed!(iter);
+
+        Ok(())
+    }
+
+    /// https://github.com/fjall-rs/lsm-tree/issues/321
+    ///
+    /// The newest version (60) is above the GC watermark (50), so the newest version
+    /// below the watermark (5) is still visible to the oldest snapshot and must be kept
+    #[test]
+    #[expect(clippy::unwrap_used)]
+    fn compaction_stream_gc_keeps_newest_visible_version() -> crate::Result<()> {
+        let vec = [
+            InternalValue::from_components(*b"a", *b"60", 60, ValueType::Value),
+            InternalValue::from_components(*b"a", *b"5", 5, ValueType::Value),
+            InternalValue::from_components(*b"a", *b"3", 3, ValueType::Value),
+        ];
+
+        let iter = vec.iter().cloned().map(Ok);
+        let mut iter = CompactionStream::new(iter, 50);
+
+        assert_eq!(
+            InternalValue::from_components(*b"a", *b"60", 60, ValueType::Value),
+            iter.next().unwrap()?,
+        );
+        assert_eq!(
+            InternalValue::from_components(*b"a", *b"5", 5, ValueType::Value),
+            iter.next().unwrap()?,
+        );
         iter_closed!(iter);
 
         Ok(())

@@ -3,7 +3,7 @@
 // (found in the LICENSE-* files in the repository)
 
 #[cfg(test)]
-mod test;
+mod tests;
 
 use super::{Choice, CompactionStrategy, Input as CompactionInput};
 use crate::{
@@ -235,6 +235,10 @@ impl Strategy {
 impl CompactionStrategy for Strategy {
     fn get_name(&self) -> &'static str {
         NAME
+    }
+
+    fn table_target_size(&self) -> u64 {
+        self.target_size
     }
 
     fn get_config(&self) -> Vec<crate::KvPair> {

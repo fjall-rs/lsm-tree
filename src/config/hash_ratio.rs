@@ -42,3 +42,24 @@ impl HashRatioPolicy {
         Self(policy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn hash_ratio_policy_uses_last_entry_for_deeper_levels() {
+        let policy = HashRatioPolicy::new([0.0, 1.5]);
+        assert_eq!(
+            [0.0, 1.5, 1.5],
+            [policy.get(0), policy.get(1), policy.get(6)]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "may not be empty")]
+    fn hash_ratio_policy_empty() {
+        let _ = HashRatioPolicy::new([]);
+    }
+}

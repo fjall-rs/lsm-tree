@@ -15,6 +15,11 @@ impl std::ops::Deref for PinningPolicy {
 }
 
 impl PinningPolicy {
+    /// Returns `true` if the policy is disabled for all levels.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.iter().all(|f| !f)
+    }
+
     pub(crate) fn get(&self, level: usize) -> bool {
         #[expect(clippy::expect_used, reason = "policy is expected not to be empty")]
         self.0

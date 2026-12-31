@@ -2,18 +2,23 @@
 // This source code is licensed under both the Apache 2.0 and MIT License
 // (found in the LICENSE-* files in the repository)
 
-pub mod merge;
+mod header;
 pub mod meta;
 pub mod multi_writer;
-pub mod reader;
-pub mod scanner;
+pub(super) mod reader_v3;
+pub(super) mod reader_v4;
+mod scanner;
+pub(super) mod scanner_v3;
+pub(super) mod scanner_v4;
 pub mod writer;
+
+pub use meta::Metadata;
+pub use scanner::{BlobFileScanner, ScanEntry};
 
 use crate::{
     blob_tree::FragmentationMap, file_accessor::FileAccessor, vlog::BlobFileId, Checksum,
     GlobalTableId, TreeId,
 };
-pub use meta::Metadata;
 use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
@@ -75,6 +80,12 @@ impl Drop for Inner {
 #[derive(Clone)]
 pub struct BlobFile(pub(crate) Arc<Inner>);
 
+impl std::fmt::Debug for BlobFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "BlobFile(#{})", self.id())
+    }
+}
+
 impl Eq for BlobFile {}
 
 impl PartialEq for BlobFile {
@@ -90,6 +101,13 @@ impl std::hash::Hash for BlobFile {
 }
 
 impl BlobFile {
+    /// Returns `true` if the blob file was written with a 3.x version.
+    ///
+    /// v4 blob files use a new blob header format.
+    pub(crate) fn is_v3(&self) -> bool {
+        self.0.meta.blob_file_version == 0x3
+    }
+
     pub(crate) fn mark_as_deleted(&self) {
         self.0
             .is_deleted

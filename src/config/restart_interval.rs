@@ -44,3 +44,23 @@ impl RestartIntervalPolicy {
         Self(policy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn restart_interval_policy_uses_last_entry_for_deeper_levels() {
+        let policy = RestartIntervalPolicy::new([1, 16]);
+        assert_eq!(1, policy.get(0));
+        assert_eq!(16, policy.get(1));
+        assert_eq!(16, policy.get(6));
+    }
+
+    #[test]
+    #[should_panic(expected = "may not be empty")]
+    fn restart_interval_policy_empty() {
+        let _ = RestartIntervalPolicy::new([]);
+    }
+}

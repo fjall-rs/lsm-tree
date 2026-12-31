@@ -64,3 +64,25 @@ impl FilterPolicy {
         Self(policy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_log::test;
+
+    #[test]
+    fn filter_policy_uses_last_entry_for_deeper_levels() {
+        let bloom = FilterPolicyEntry::Bloom(BloomConstructionPolicy::BitsPerKey(10.0));
+
+        let policy = FilterPolicy::new([bloom, FilterPolicyEntry::None]);
+        assert_eq!(bloom, policy.get(0));
+        assert_eq!(FilterPolicyEntry::None, policy.get(1));
+        assert_eq!(FilterPolicyEntry::None, policy.get(6));
+    }
+
+    #[test]
+    #[should_panic(expected = "may not be empty")]
+    fn filter_policy_empty() {
+        let _ = FilterPolicy::new([]);
+    }
+}

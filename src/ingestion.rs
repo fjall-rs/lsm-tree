@@ -3,10 +3,12 @@
 // (found in the LICENSE-* files in the repository)
 
 use crate::{
-    blob_tree::ingest::BlobIngestion, tree::ingest::Ingestion, AnyTree, UserKey, UserValue,
+    abstract_tree::FlushToTablesResult, blob_tree::ingest::BlobIngestion, tree::ingest::Ingestion,
+    AnyTree, SeqNo, UserKey, UserValue,
 };
 
 /// Unified ingestion builder over `AnyTree`
+//
 // Keep zero allocations and direct dispatch; boxing introduces heap indirection and `dyn` adds virtual dispatch.
 // Ingestion calls use `&mut self` in tight loops; the active variant is stable and branch prediction makes the match cheap.
 // Allowing this lint preserves hot-path performance at the cost of a larger enum size.
@@ -19,7 +21,41 @@ pub enum AnyIngestion<'a> {
     Blob(BlobIngestion<'a>),
 }
 
+/// Calls the same method on whichever ingestion type is inside
+macro_rules! dispatch {
+    ($self:expr, $ingestion:ident => $call:expr) => {
+        match $self {
+            AnyIngestion::Standard($ingestion) => $call,
+            AnyIngestion::Blob($ingestion) => $call,
+        }
+    };
+}
+
 impl AnyIngestion<'_> {
+    /// Sets the target size of the written tables.
+    ///
+    /// Default = 64 MiB
+    #[must_use]
+    pub fn with_table_target_size(self, bytes: u64) -> Self {
+        match self {
+            Self::Standard(i) => Self::Standard(i.with_table_target_size(bytes)),
+            Self::Blob(b) => Self::Blob(b.with_table_target_size(bytes)),
+        }
+    }
+
+    /// Sets the target size of the written blob files.
+    ///
+    /// Defaults to the blob file target size of the tree's key-value separation options.
+    ///
+    /// Does nothing if the tree does not use key-value separation.
+    #[must_use]
+    pub fn with_blob_file_target_size(self, bytes: u64) -> Self {
+        match self {
+            Self::Standard(i) => Self::Standard(i),
+            Self::Blob(b) => Self::Blob(b.with_blob_file_target_size(bytes)),
+        }
+    }
+
     /// Writes a key-value pair.
     ///
     /// # Errors
@@ -30,10 +66,7 @@ impl AnyIngestion<'_> {
         key: K,
         value: V,
     ) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write(key.into(), value.into()),
-            Self::Blob(b) => b.write(key.into(), value.into()),
-        }
+        dispatch!(self, i => i.write(key.into(), value.into()))
     }
 
     /// Writes a tombstone for a key.
@@ -42,37 +75,16 @@ impl AnyIngestion<'_> {
     ///
     /// Will return `Err` if an IO error occurs.
     pub fn write_tombstone<K: Into<UserKey>>(&mut self, key: K) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write_tombstone(key.into()),
-            Self::Blob(b) => b.write_tombstone(key.into()),
-        }
+        dispatch!(self, i => i.write_tombstone(key.into()))
     }
 
     /// Writes a weak tombstone for a key.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use lsm_tree::Config;
-    /// # let folder = tempfile::tempdir()?;
-    /// # let tree = Config::new(folder, Default::default(), Default::default()).open()?;
-    /// #
-    /// let mut ingestion = tree.ingestion()?;
-    /// ingestion.write("a", "abc")?;
-    /// ingestion.write_weak_tombstone("b")?;
-    /// ingestion.finish()?;
-    /// #
-    /// # Ok::<(), lsm_tree::Error>(())
-    /// ```
     ///
     /// # Errors
     ///
     /// Will return `Err` if an IO error occurs.
     pub fn write_weak_tombstone<K: Into<UserKey>>(&mut self, key: K) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.write_weak_tombstone(key.into()),
-            Self::Blob(b) => b.write_weak_tombstone(key.into()),
-        }
+        dispatch!(self, i => i.write_weak_tombstone(key.into()))
     }
 
     /// Finalizes ingestion and registers created tables (and blob files if present).
@@ -80,11 +92,12 @@ impl AnyIngestion<'_> {
     /// # Errors
     ///
     /// Will return `Err` if an IO error occurs.
-    pub fn finish(self) -> crate::Result<()> {
-        match self {
-            Self::Standard(i) => i.finish(),
-            Self::Blob(b) => b.finish(),
-        }
+    pub fn finish(
+        self,
+        maybe_rotate_and_flush: impl FnOnce() -> crate::Result<()>,
+        get_seqno: impl FnOnce() -> SeqNo,
+    ) -> crate::Result<Option<(FlushToTablesResult, SeqNo)>> {
+        dispatch!(self, i => i.finish(maybe_rotate_and_flush, get_seqno))
     }
 }
 
