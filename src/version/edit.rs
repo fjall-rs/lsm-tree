@@ -62,7 +62,7 @@ impl Encode for EditRecord {
     fn encode_into<W: std::io::prelude::Write>(&self, writer: &mut W) -> Result<(), crate::Error> {
         match self {
             Self::AddTables { level, tables } => {
-                writer.write_u8(0x0)?; // enum discriminant
+                writer.write_u8(0x0)?;
 
                 #[expect(clippy::cast_possible_truncation, reason = "level count fits in u32")]
                 writer.write_u32_varint(*level as u32)?;
@@ -81,7 +81,7 @@ impl Encode for EditRecord {
                 }
             }
             Self::AddBlobFiles { blob_files } => {
-                writer.write_u8(0x1)?; // enum discriminant
+                writer.write_u8(0x1)?;
 
                 #[expect(
                     clippy::cast_possible_truncation,
@@ -96,7 +96,7 @@ impl Encode for EditRecord {
                 }
             }
             Self::DropTables(tables) => {
-                writer.write_u8(0x2)?; // enum discriminant
+                writer.write_u8(0x2)?;
 
                 #[expect(
                     clippy::cast_possible_truncation,
@@ -109,7 +109,7 @@ impl Encode for EditRecord {
                 }
             }
             Self::MoveTables { dst_lvl, tables } => {
-                writer.write_u8(0x3)?; // enum discriminant
+                writer.write_u8(0x3)?;
 
                 #[expect(clippy::cast_possible_truncation, reason = "level count fits in u32")]
                 writer.write_u32_varint(*dst_lvl as u32)?;
@@ -125,7 +125,7 @@ impl Encode for EditRecord {
                 }
             }
             Self::DropBlobFiles(ids) => {
-                writer.write_u8(0x4)?; // enum discriminant
+                writer.write_u8(0x4)?;
 
                 #[expect(
                     clippy::cast_possible_truncation,
@@ -138,15 +138,18 @@ impl Encode for EditRecord {
                 }
             }
             Self::SetVersionSeqno(seqno) => {
-                writer.write_u8(0x5)?; // enum discriminant
+                writer.write_u8(0x5)?;
+
                 writer.write_u64_varint(*seqno)?;
             }
             Self::UpdateFragMap(map) => {
-                writer.write_u8(0x6)?; // enum discriminant
+                writer.write_u8(0x6)?;
+
                 map.encode_into(writer)?;
             }
             Self::SetFlushWatermark(seqno) => {
-                writer.write_u8(0x7)?; // enum discriminant
+                writer.write_u8(0x7)?;
+
                 writer.write_u64_varint(*seqno)?;
             }
         }
